@@ -35,7 +35,7 @@ from django.db.models import F, ExpressionWrapper, Case, When, OuterRef, Exists,
 from django.db import models, transaction
 import pandas as pd
 import calendar
-from collections import defaultdict, OrderedDict
+from collections import defaultdict, namedtuple, OrderedDict
 from re import escape as reescape
 from django.db.models import Value as V
 from django.db.models.functions import Cast, Concat, Right
@@ -16751,9 +16751,21 @@ EXPORT_DOC_PAYER_ALL_LABEL = 'รวมทุกนาม'
 EXPORT_DOC_PAYER_SPLIT = 'split'
 
 
+# นามที่จ่ายที่ไม่มีแถวในตารางบริษัท (base_comp) : บัญชีออกนามให้ แต่ไม่ได้เป็นบริษัทที่มีตาชั่ง / แท็บของตัวเอง
+# ใส่ตายตัวไว้ตรงนี้ ไม่ต้องไปเพิ่มบริษัท · id ติดลบ กันชนกับ id บริษัทจริง
+# เก็บลง company_id ของตารางแบ่งนามได้ เพราะ FK สองตารางนั้นไม่มี constraint (migration 0316)
+# ห้ามเปลี่ยน id ของรายการที่ใช้แล้ว (การแบ่งนามที่บันทึกไว้ผูกกับ id) · ชื่อเปลี่ยนได้ ชื่อไฟล์เปลี่ยนตาม
+EXPORT_DOC_EXTRA_PAYERS = (
+    (-1, 'CHOKPANA_MINING', 'โชคพนาไมนิ่ง'),
+    (-2, 'CHOKPANA_2512', 'โชคพนา2512'),
+)
+ExportDocumentExtraPayer = namedtuple('ExportDocumentExtraPayer', 'id code name')
+
+
 def _exportDocumentPayerCompanies():
-    """บริษัทที่เลือกเป็นนามที่จ่ายได้ = ทุกบริษัท ยกเว้นแท็บรวม กับร้อยเกาะ"""
-    return list(BaseCompany.objects.exclude(code__in=EXPORT_DOC_PAYER_EXCLUDED_COMPANIES).order_by('id'))
+    """นามที่จ่ายที่เลือกได้ = ทุกบริษัท ยกเว้นแท็บรวม กับร้อยเกาะ ต่อท้ายด้วยนามที่ใส่ตายตัว (EXPORT_DOC_EXTRA_PAYERS)"""
+    return (list(BaseCompany.objects.exclude(code__in=EXPORT_DOC_PAYER_EXCLUDED_COMPANIES).order_by('id'))
+            + [ExportDocumentExtraPayer(*p) for p in EXPORT_DOC_EXTRA_PAYERS])
 
 
 def _exportDocumentMonthStart(selected_month):
@@ -17130,7 +17142,11 @@ def _exportDocumentPayerSave(request, month_start, companies, team_rows):
             if total - item['tons'] >= EXPORT_DOC_PAYER_TON:
                 errors.append('%s : แบ่งรวม %s ตัน เกินยอดของแถว %s ตัน' % (label, total, item['tons']))
         elif mode:
-            cid = int(mode) if mode.isdigit() else None
+            # id ติดลบ = นามที่ใส่ตายตัว (EXPORT_DOC_EXTRA_PAYERS) จึงใช้ isdigit() ไม่ได้
+            try:
+                cid = int(mode)
+            except ValueError:
+                cid = None
             if cid not in company_ids:
                 errors.append('%s : ไม่พบนามที่เลือก' % label)
             else:

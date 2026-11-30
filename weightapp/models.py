@@ -2071,7 +2071,9 @@ class ExportDocumentPayerAllocation(models.Model):
     """
     id = models.AutoField(primary_key=True)
     month = models.DateField(verbose_name="เดือน (วันที่ 1)")
-    company = models.ForeignKey(BaseCompany, on_delete=models.CASCADE,
+    # db_constraint=False : company_id เก็บนามที่ใส่ตายตัว (id ติดลบ ไม่มีแถวใน base_comp) ได้ด้วย
+    # ดู EXPORT_DOC_EXTRA_PAYERS ใน views.py · โค้ดใช้แค่ company_id ห้ามอ่าน .company ของแถวพวกนั้น
+    company = models.ForeignKey(BaseCompany, on_delete=models.CASCADE, db_constraint=False,
                                 related_name='export_payer_allocations', verbose_name="นามที่จ่าย")
     stone_type_name = models.CharField(max_length=255, blank=True, default='', verbose_name="ชนิดหิน")
     tons = models.DecimalField(max_digits=12, decimal_places=3, verbose_name="ตันที่รับผิดชอบ")
@@ -2106,7 +2108,9 @@ class ExportDocumentPayerRowAllocation(models.Model):
     stone_type_name = models.CharField(max_length=255, blank=True, default='', verbose_name="ชนิดหิน")
     weight_carried = models.CharField(max_length=255, blank=True, default='', verbose_name="ช่วงน้ำหนักที่แบก")
     team = models.CharField(max_length=255, blank=True, default='', verbose_name="ทีม")
-    company = models.ForeignKey(BaseCompany, on_delete=models.CASCADE,
+    # db_constraint=False : company_id เก็บนามที่ใส่ตายตัว (id ติดลบ ไม่มีแถวใน base_comp) ได้ด้วย
+    # ดู EXPORT_DOC_EXTRA_PAYERS ใน views.py · โค้ดใช้แค่ company_id ห้ามอ่าน .company ของแถวพวกนั้น
+    company = models.ForeignKey(BaseCompany, on_delete=models.CASCADE, db_constraint=False,
                                 related_name='export_payer_row_allocations', verbose_name="นามที่จ่าย")
     tons = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True,
                                verbose_name="ตันที่รับ (ว่าง = ทั้งแถว)")

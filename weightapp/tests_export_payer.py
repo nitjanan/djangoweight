@@ -391,6 +391,34 @@ class PayerAllocationTests(TestCase):
         self.assertIn('ครีเอทีฟ', response.content.decode('utf-8'))
         self.assertIn('แบ่งไม่ครบเป้า', response.content.decode('utf-8'))
 
+    def test_hardcoded_payers_without_company_rows(self):
+        """โชคพนาไมนิ่ง / โชคพนา2512 : เลือกเป็นนามได้ทั้งที่ไม่มีแถวในตารางบริษัท (id ติดลบ)
+        เป้า + ทั้งแถว + แบ่งหลายนาม บันทึกได้ · ไฟล์ใช้ชื่อนามนั้นทั้งหัวเอกสารและชื่อไฟล์"""
+        extra = {p.name: p for p in views._exportDocumentPayerCompanies() if p.id < 0}
+        self.assertEqual(list(extra), ['โชคพนาไมนิ่ง', 'โชคพนา2512'])
+        self.assertFalse(BaseCompany.objects.filter(name__in=list(extra)).exists())
+        mining, chokpana = extra['โชคพนาไมนิ่ง'], extra['โชคพนา2512']
+        html = self.page().content.decode('utf-8')
+        self.assertIn('id="payer-%d"' % mining.id, html)
+        self.assertIn('โชคพนา2512', html)
+
+        self.save(modes={(OWN_PORT, STONE_2): mining, (OTHER_PORT, STONE_2): 'split'},
+                  splits={((OTHER_PORT, STONE_2), chokpana): '41.5'},
+                  targets={(mining, STONE_2): '44.26', (chokpana, STONE_2): '41.5'})
+        saved = {(a.destination, a.company_id): a.tons
+                 for a in ExportDocumentPayerRowAllocation.objects.filter(month=MONTH)}
+        self.assertEqual(saved, {(OWN_PORT, mining.id): None, (OTHER_PORT, chokpana.id): Decimal('41.500')})
+        plan = self.plan()
+        self.assertEqual(self.team_rows(plan)[(OWN_PORT, STONE_2)]['mode'], str(mining.id))
+        companies = {c['id']: c for c in plan['companies']}
+        self.assertTrue(companies[mining.id]['complete'] and companies[chokpana.id]['complete'])
+
+        response = self.download(chokpana)
+        self.assertIn(quote('นามโชคพนา2512'), response['Content-Disposition'])
+        wb = openpyxl.load_workbook(io.BytesIO(response.content))
+        self.assertEqual(wb['บันทึกรายเที่ยว']['F3'].value, 'โชคพนา2512')
+        self.assertEqual(set(self.trip_cells(wb)), {'30'})
+
     def test_payer_without_rows_has_no_file(self):
         self.allocate()
         response = self.download(BaseCompany.objects.get(code='STPS'))

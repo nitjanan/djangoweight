@@ -325,6 +325,11 @@
 {% endblock %}
 
 {% block script %}
+{# ปุ่มสลับธีม (dark.js) + เมนู sidebar (app.js) : base.html ไม่โหลดให้ ทุกหน้าต้องโหลดเอง #}
+<script src="{% static 'js/components/dark.js' %}"></script>
+<script src="{% static 'extensions/perfect-scrollbar/perfect-scrollbar.min.js' %}"></script>
+<script src="{% static 'compiled/js/app.js' %}"></script>
+{% include "exportDocument/_pageLoading.html" %}
 <script>
   (function () {
     const form = document.getElementById('payer-form');

@@ -298,12 +298,24 @@ class PayerAllocationTests(TestCase):
         return out
 
     def test_sort_filters_on_list_sheets_only(self):
-        """ปุ่มกรอง / เรียงเฉพาะชีตที่ 1 แถว = 1 รายการ · ชีตสรุป / ปะหน้า / รายการมาตรฐาน ไม่ใส่"""
+        """ปุ่มกรอง / เรียงเฉพาะชีตที่เรียงแล้วยอดไม่เพี้ยน · ปะหน้า / รายการมาตรฐาน ไม่ใส่"""
         self.allocate()
         wb = openpyxl.load_workbook(io.BytesIO(self.download(self.mine).content))
         self.assertTrue(wb[views.EXPORT_DOC_EXPRESS_SHEET].auto_filter.ref.startswith('A4:I'))
         self.assertEqual(wb['บันทึกรายเที่ยว'].auto_filter.ref, 'A5:M10005')
-        for name in ('สรุปจ่ายรถร่วม', 'ปะหน้าจ่ายรถร่วม', 'สรุปหน้าเหมือง', 'รายการมาตรฐาน', 'oil'):
+        # สรุปจ่ายรถร่วม : กรองได้ มีคอลัมน์ P ทีม ทุกแถว (คอลัมน์ช่วย R-BE ยังซ่อน)
+        pay = wb['สรุปจ่ายรถร่วม']
+        self.assertEqual((pay.auto_filter.ref, pay['P2'].value), ('A4:Q704', 'ทีม'))
+        self.assertEqual(pay['P704'].value, '=IF($AD704="","",IF($AF704="",$A704,$AF704))')
+        self.assertFalse(pay.column_dimensions['P'].hidden)
+        self.assertEqual([(d.min, d.max) for d in pay.column_dimensions.values() if d.min > 16 and d.hidden], [(18, 57)])
+        # คอลัมน์ A ปนชื่อทีมกับเส้นทาง : ไม่มีปุ่มกรอง ใช้คอลัมน์ Q แทน (คอลัมน์ช่วยเดิมของ Q ย้ายไป BB)
+        self.assertEqual([(c.colId, c.hiddenButton) for c in pay.auto_filter.filterColumn], [(0, True)])
+        self.assertEqual((pay['Q2'].value, pay['Q5'].value),
+                         ('ต้นทาง-ปลายทาง', '=IF($AD5="D",INDEX($AY$5:$AY$404,$AC5),"")'))
+        self.assertIn('MATCH(1,', pay['BB5'].value)
+        self.assertEqual(pay['W5'].value, '=IF($V5="","",INDEX($BB$5:$BB$404,$V5))')
+        for name in ('ปะหน้าจ่ายรถร่วม', 'สรุปหน้าเหมือง', 'รายการมาตรฐาน', 'oil'):
             self.assertIsNone(wb[name].auto_filter.ref, name)
         # คำนวณค่าขนส่ง : ชุดข้อมูลนี้ไม่มีชุดราคา (สัญญาไม่มีแถวทีม) -> ไม่มีปุ่ม สูตรคงเดิม
         # กรณีมีชุดราคาดู test_rate_sheet_sort_filter_needs_unique_rows_in_formula_range

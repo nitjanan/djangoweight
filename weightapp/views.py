@@ -19,10 +19,13 @@ from .forms import ProductionForm, ProductionLossItemForm, ProductionModelForm, 
 import xlwt
 from django.db.models import Count, Avg
 import stripe, logging, datetime
+from copy import copy
 import openpyxl
 from openpyxl.styles import PatternFill, Alignment, Font, Color, NamedStyle, Side, Border
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
+from openpyxl.worksheet.dimensions import ColumnDimension
+from openpyxl.worksheet.filters import FilterColumn
 from openpyxl.cell import WriteOnlyCell
 from datetime import date, timedelta, datetime, time
 from django.views import generic
@@ -16642,12 +16645,14 @@ def _exportDocumentAccountingWorkbook(request, rows, rate_rows, rate_stats, fuel
                     break
 
     _exportDocumentAddSortFilters(workbook)
+    _exportDocumentPaySheetFilter(workbook)
     return workbook
 
 
 # ปุ่มกรอง / เรียง (AutoFilter) : ใส่เฉพาะชีตที่ 1 แถว = 1 รายการ เรียงแล้วไม่เสีย
 #   บันทึกรายเที่ยว มีของ template อยู่แล้ว (A5:M)
-#   ไม่ใส่ : สรุปจ่ายรถร่วม / ปะหน้า (สูตรคิดจากตำแหน่งแถว) · สรุปหน้าเหมือง / อัตราค่าขนส่ง (หัวข้อซ้อน เรียงแล้วทีมหลุดจากหัวข้อ)
+#   สรุปจ่ายรถร่วม ใส่แยก (_exportDocumentPaySheetFilter) เพราะต้องเพิ่มคอลัมน์ทีมให้กรองได้ก่อน
+#   ไม่ใส่ : ปะหน้า (สูตรคิดจากตำแหน่งแถว) · สรุปหน้าเหมือง / อัตราค่าขนส่ง (หัวข้อซ้อน เรียงแล้วทีมหลุดจากหัวข้อ)
 #           รายการมาตรฐาน (สูตรกลุ่มจ่ายหยิบรายการแรกของคอลัมน์ G เป็นค่าเริ่มต้น เรียงแล้วกลุ่มสลับ)
 #           oil (แถวรวมติดใต้ตาราง Excel ขยายช่วงกรองไปรวมแถวรวมเอง เรียงแล้วแถวรวมหลุด ลองใน Excel แล้ว)
 #   คำนวณค่าขนส่ง ใส่เองตอนเขียนชีต (_exportDocumentRateSheetSortFilter) เฉพาะเมื่อเรียงแล้วยอดไม่เปลี่ยน
@@ -16664,6 +16669,52 @@ def _exportDocumentAddSortFilters(workbook):
         ws = workbook[name]
         end = last_row or max(ws.max_row, header + 1)
         ws.auto_filter.ref = 'A%d:%s%d' % (header, last_col, end)
+
+
+def _exportDocumentPaySheetFilter(workbook):
+    """ปุ่มกรองของชีตสรุปจ่ายรถร่วม + คอลัมน์ P ทีม · Q ต้นทาง-ปลายทาง ไว้กรอง
+
+    คอลัมน์ A มีทั้งชื่อทีม (หัวกลุ่ม / แถวรวม) และเส้นทาง (แถวรายละเอียด) ปนกัน กรองแล้วขึ้นเป็นทีม จึงไม่ใส่ปุ่มที่ A
+    P ทุกแถวของทีมมีชื่อทีม : กรองทีมเดียว = ได้ทั้งหัวกลุ่ม รายละเอียด และแถวรวมของทีมนั้น
+    Q มีเส้นทางเฉพาะแถวรายละเอียด · P-Q อยู่นอกพื้นที่พิมพ์ (A-O)
+    เผลอกดเรียงก็ไม่เพี้ยน : สูตร A-Q เหมือนกันทุกแถว อ้างคอลัมน์ช่วยของแถวตัวเอง เรียงแล้วได้ค่าเดิม"""
+    ws = workbook['สรุปจ่ายรถร่วม']
+    # Q ใน template เป็นคอลัมน์ช่วย (อ้างจาก R-W ของชีตนี้เท่านั้น) : ย้ายไป BB ที่ว่าง
+    for row in range(EXPORT_DOC_PAY_FIRST_ROW, EXPORT_DOC_PAY_LAST_ROW + 1):
+        ws.cell(row=row, column=54).value = ws.cell(row=row, column=17).value
+        for column in range(18, 24):
+            cell = ws.cell(row=row, column=column)
+            if isinstance(cell.value, str) and cell.value.startswith('='):
+                cell.value = re.sub(r'\$Q(?=\$?\d)', '$BB', cell.value)
+    # template ซ่อน P ถึง BE เป็นช่วงเดียว : แยก P Q ออกมาโชว์ ที่เหลือซ่อนเหมือนเดิม
+    hidden = ws.column_dimensions['P']
+    if hidden.max and hidden.max > 17:
+        ws.column_dimensions['R'] = ColumnDimension(ws, index='R', min=18, max=hidden.max,
+                                                    width=hidden.width, hidden=True)
+    for column, title, width, formula in (
+            (16, 'ทีม', 26, '=IF($AD{r}="","",IF($AF{r}="",$A{r},$AF{r}))'),
+            (17, 'ต้นทาง-ปลายทาง', 48, '=IF($AD{r}="D",INDEX($AY$5:$AY$404,$AC{r}),"")')):
+        letter = get_column_letter(column)
+        ws.column_dimensions[letter] = ColumnDimension(ws, index=letter, min=column, max=column, width=width)
+        for row in range(2, 5):
+            ws.cell(row=row, column=column)._style = copy(ws.cell(row=row, column=15)._style)
+        ws.cell(row=2, column=column).value = title
+        ws.merge_cells(start_row=2, end_row=4, start_column=column, end_column=column)
+        for row in range(EXPORT_DOC_PAY_FIRST_ROW, EXPORT_DOC_PAY_LAST_ROW + 1):
+            cell = ws.cell(row=row, column=column)
+            cell._style = copy(ws.cell(row=row, column=1)._style)
+            cell.value = formula.format(r=row)
+    # แถบสีหัวกลุ่ม / แถวรวม ให้ต่อเนื่องมาถึงคอลัมน์กรอง : ขยายช่วงของกฎเดิม
+    # (ก๊อปกฎเป็นช่วงใหม่ไม่ได้ ลำดับซ้ำกัน Excel เหลือแต่เส้นขอบ ไม่ลงสี)
+    old_range = 'A%d:O%d' % (EXPORT_DOC_PAY_FIRST_ROW, EXPORT_DOC_PAY_LAST_ROW)
+    for block in list(ws.conditional_formatting):
+        if str(block.sqref) == old_range:
+            rules = list(block.rules)
+            del ws.conditional_formatting[old_range]
+            for rule in rules:
+                ws.conditional_formatting.add(old_range.replace('O', 'Q'), rule)
+    ws.auto_filter.ref = 'A%d:Q%d' % (EXPORT_DOC_PAY_FIRST_ROW - 1, EXPORT_DOC_PAY_LAST_ROW)
+    ws.auto_filter.filterColumn.append(FilterColumn(colId=0, hiddenButton=True))
 
 
 # ไฟล์ของนาม : สัดส่วนของเที่ยวที่อยู่ในแถวทีมที่แบ่งหลายนาม เก็บในชีตซ่อน แล้ว AD ของบันทึกรายเที่ยวเป็นสูตรหา

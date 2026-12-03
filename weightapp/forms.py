@@ -1,4 +1,5 @@
 import os
+from decimal import Decimal
 from django.contrib.auth import models
 from django.contrib.auth.models import User
 from django import forms
@@ -1138,7 +1139,7 @@ LoadingRateItemInlineFormset = inlineformset_factory(
 
 ############ จัดการต้นทาง / ปลายทาง (ตาราง base_company_map_base_customer) ############
 from django.core.exceptions import ValidationError
-from weightapp.models import BaseCompanyMapBaseCustomer, BaseCompanyMapCustomerAlias
+from weightapp.models import BaseCompanyMapBaseCustomer, BaseCompanyMapCustomerAlias, CarryingweightRate
 
 
 def customerChoiceLabel(customer):
@@ -1203,6 +1204,77 @@ class CompanyMapForm(forms.ModelForm):
                      .filter(base_customer=customer).exclude(pk=self.instance.pk).first())
             if owner is not None:
                 self.add_error('base_customer', 'รหัสนี้เป็นรหัสหลักของ "%s" อยู่แล้ว' % owner.name)
+        return cleaned
+
+
+class WeightRangeForm(forms.ModelForm):
+    """ช่วงน้ำหนักในใบราคาค่าขนส่ง (dropdown "ประเภทการแบกน้ำหนัก")
+
+    locked = มีราคาใช้ช่วงนี้อยู่ เหลือให้แก้แค่ข้อความใน dropdown ดูเหตุผลใน views_weight_range.py
+    """
+    # ช่วง "ขึ้นไป" เก็บน้ำหนักสูงสุดเป็นเลขนี้
+    OPEN_MAX = Decimal('999999.99')
+
+    min_weight = forms.DecimalField(label='ตั้งแต่ (ตัน)', min_value=0, max_digits=8, decimal_places=2)
+    max_weight = forms.DecimalField(label='ถึง (ตัน)', min_value=0, max_digits=8, decimal_places=2,
+                                    required=False, help_text='เว้นว่าง = ขึ้นไป ไม่จำกัด')
+    description = forms.CharField(label='ข้อความใน dropdown', max_length=255, required=False,
+                                  help_text='เว้นว่าง = ตั้งให้ตามช่วง เช่น น้ำหนัก 35.01 ถึง 40 ตัน')
+    name = forms.CharField(label='ชื่อสั้น (ใช้ในไฟล์ Excel)', max_length=100, required=False,
+                           help_text='เว้นว่าง = ตั้งให้ตามช่วง เช่น 35.01-40')
+
+    class Meta:
+        model = CarryingweightRate
+        fields = ('min_weight', 'max_weight', 'description', 'name')
+
+    def __init__(self, *args, locked=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.locked = locked
+        if locked:
+            for field in ('min_weight', 'max_weight', 'name'):
+                del self.fields[field]
+            self.fields['description'].required = True
+            self.fields['description'].help_text = ''
+        elif self.instance.pk and self.instance.max_weight >= self.OPEN_MAX:
+            self.initial['max_weight'] = None
+
+    def clean(self):
+        cleaned = super().clean()
+        if self.locked or 'min_weight' not in cleaned or 'max_weight' not in cleaned:
+            return cleaned
+
+        low, high = cleaned['min_weight'], cleaned['max_weight']
+        if high is None:
+            high = cleaned['max_weight'] = self.OPEN_MAX
+        is_open = high >= self.OPEN_MAX
+        if high <= low:
+            self.add_error('max_weight', 'ต้องมากกว่าน้ำหนักเริ่มต้น')
+            return cleaned
+
+        others = CarryingweightRate.objects.exclude(pk=self.instance.pk)
+        same = others.filter(min_weight=low)
+        same = same.filter(max_weight__gte=self.OPEN_MAX) if is_open else same.filter(max_weight=high)
+        same = same.first()
+        if same is not None:
+            raise ValidationError('มีช่วงนี้อยู่แล้ว: %s' % same.description)
+
+        def text(value):
+            return '{:f}'.format(value.quantize(Decimal('0.01'))).rstrip('0').rstrip('.')
+
+        if is_open and low == 0:
+            auto_name = auto_description = 'เหมาทุกน้ำหนัก'
+        elif is_open:
+            auto_name = '%s ขึ้นไป' % text(low)
+            auto_description = 'น้ำหนัก %s ตันขึ้นไป' % text(low)
+        else:
+            auto_name = '%s-%s' % (text(low), text(high))
+            auto_description = 'น้ำหนัก %s ถึง %s ตัน' % (text(low), text(high))
+        cleaned['name'] = cleaned.get('name') or auto_name
+        cleaned['description'] = cleaned.get('description') or auto_description
+
+        # ไฟล์ Excel จับราคาด้วยชื่อ ชื่อซ้ำ = สองช่วงปนกัน
+        if others.filter(name=cleaned['name']).exists():
+            self.add_error('name', 'มีชื่อ "%s" อยู่แล้ว' % cleaned['name'])
         return cleaned
 
 

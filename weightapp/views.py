@@ -1,10 +1,10 @@
 from django.shortcuts import render, redirect, get_object_or_404
-from django.http import HttpResponse, JsonResponse, HttpResponseRedirect, HttpResponseBadRequest, StreamingHttpResponse, Http404
+from django.http import QueryDict, HttpResponse, JsonResponse, HttpResponseRedirect, HttpResponseBadRequest, StreamingHttpResponse, Http404
 from django.contrib.auth import authenticate, login, logout
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.views.decorators.cache import cache_page
-from weightapp.models import Weight, Production, BaseLossType, ProductionLossItem, BaseMill, BaseLineType, ProductionGoal, StoneEstimate, StoneEstimateItem, BaseStoneType, BaseTimeEstimate, BaseCustomer, BaseSite, WeightHistory, BaseTransport, BaseCar, BaseScoop, BaseCarTeam, BaseCar, BaseDriver, BaseCarRegistration, BaseJobType, BaseCustomerSite, UserScale, BaseMachineType, BaseCompany, UserProfile, BaseSEC, SetWeightOY, SetCompStone, SetPatternCode, Stock, StockStone, StockStoneItem, BaseStockSource, ApproveWeight, SetLineMessaging, GasPrice, BaseSiteStore, PortStock, PortStockStone, PortStockStoneItem, ProductionMachineItem, BaseWeightRange, LoadingRate, LoadingRateLoc, LoadingRateItem, WeightDelivery, BaseWeightStation, DeliveryOrder, BaseAPI, AppRelease, ClientUpdateLog, BaseCompanyMapBaseCustomer , InternationalFreightRate, InternationalFreightRateTeam, InternationalFreightRateFuelPrice, CarryingweightRate, InternationalFreightRateStatus, INTERNATIONAL_FREIGHT_RATE_FIRST_DATE, InternationalFreightRateApproval, ExOEINVH, ExOEINVD, ExpressFuelBillLine, ExpressFuelBillSync, BaseCompanyMapCustomerAlias, EXPORT_DOC_OWN_PORT_CUSTOMERS_CACHE_KEY, ExportDocumentDayApproval, ExportDocumentPayerAllocation, ExportDocumentPayerRowAllocation
+from weightapp.models import Weight, Production, BaseLossType, ProductionLossItem, BaseMill, BaseLineType, ProductionGoal, StoneEstimate, StoneEstimateItem, BaseStoneType, BaseTimeEstimate, BaseCustomer, BaseSite, WeightHistory, BaseTransport, BaseCar, BaseScoop, BaseCarTeam, BaseCar, BaseDriver, BaseCarRegistration, BaseJobType, BaseCustomerSite, UserScale, BaseMachineType, BaseCompany, UserProfile, BaseSEC, SetWeightOY, SetCompStone, SetPatternCode, Stock, StockStone, StockStoneItem, BaseStockSource, ApproveWeight, SetLineMessaging, GasPrice, BaseSiteStore, PortStock, PortStockStone, PortStockStoneItem, ProductionMachineItem, BaseWeightRange, LoadingRate, LoadingRateLoc, LoadingRateItem, WeightDelivery, BaseWeightStation, DeliveryOrder, BaseAPI, AppRelease, ClientUpdateLog, BaseCompanyMapBaseCustomer , InternationalFreightRate, InternationalFreightRateTeam, InternationalFreightRateFuelPrice, CarryingweightRate, InternationalFreightRateStatus, INTERNATIONAL_FREIGHT_RATE_FIRST_DATE, InternationalFreightRateApproval, ExOEINVH, ExOEINVD, ExpressFuelBillLine, ExpressFuelBillSync, BaseCompanyMapCustomerAlias, EXPORT_DOC_OWN_PORT_CUSTOMERS_CACHE_KEY, ExportDocumentDayApproval, ExportDocumentPayerAllocation, ExportDocumentPayerRowAllocation, ExportDocumentPayerCardSet
 from django.db.models import Sum, Q, Max, Min, Value
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from django.views.decorators.cache import cache_control
@@ -17904,6 +17904,155 @@ def _exportDocumentPayerCards(post, origins, companies, action):
                            'pay': sum((x['pay'] for x in credits), Decimal('0'))})
     return {'cards': cards, 'errors': errors, 'allocations': allocations, 'payers': payer_rows,
             'overview': overview}
+
+
+def _exportDocumentPayerGroupSave(request, month_start, team_rows, allocations):
+    """เขียนทับการแบ่งนามของเดือนนั้นทั้งชุด (เป้าต่อชนิดหิน + นามของแถวทีม) ให้หน้าแบ่งนามเดิมออกไฟล์ได้
+    เป้าของนาม × หิน = ตันจ่ายค่าบรรทุกที่ได้จริง หน้าเดิมจึงขึ้นว่าครบเป้าพอดี"""
+    rows_by_key = {item['key']: item for item in team_rows}
+    targets = {}
+    for key, alloc in allocations.items():
+        item = rows_by_key[key]
+        for payer, pay in alloc:
+            k = (payer, item['stone'])
+            targets[k] = targets.get(k, Decimal('0')) + (item['tons'] if pay is None else pay)
+    with transaction.atomic():
+        # ลบเฉพาะของเดือนนี้ ทีละ pk
+        old = list(ExportDocumentPayerRowAllocation.objects.filter(month=month_start).values_list('pk', flat=True))
+        ExportDocumentPayerRowAllocation.objects.filter(month=month_start, pk__in=old).delete()
+        old = list(ExportDocumentPayerAllocation.objects.filter(month=month_start).values_list('pk', flat=True))
+        ExportDocumentPayerAllocation.objects.filter(month=month_start, pk__in=old).delete()
+        for (payer, stone), tons in targets.items():
+            if tons > 0:
+                ExportDocumentPayerAllocation.objects.create(month=month_start, company_id=payer, stone_type_name=stone,
+                                                             tons=tons.quantize(EXPORT_DOC_PAYER_TON),
+                                                             updated_by=request.user)
+        for key, alloc in allocations.items():
+            item = rows_by_key[key]
+            for payer, pay in alloc:
+                ExportDocumentPayerRowAllocation.objects.create(
+                    month=month_start, row_key=key, origin=item['origin'], destination=item['destination'],
+                    stone_type_name=item['stone'], weight_carried=item['weight_carried'], team=item['team'],
+                    company_id=payer, tons=pay, updated_by=request.user)
+
+
+def _exportDocumentPayerCardSetData(plan, basis):
+    """การ์ดในฟอร์ม -> data ที่เก็บใน ExportDocumentPayerCardSet (ตัดบรรทัดนามว่าง · ติ๊กทีมเก็บเป็นชื่อ)"""
+    cards = []
+    for card in plan['cards']:
+        if not card['origin'] or card.get('dup_of'):
+            continue
+        new_index, lines = {}, []
+        for i, line in enumerate(card['lines']):
+            if line['raw_payer']:
+                new_index[i] = len(lines)
+                lines.append({'payer': line['raw_payer'], 'kind': line['kind'], 'tons': line['raw_tons'],
+                              'stones': list(line['stones']), 'stone_tons': dict(line.get('stone_tons') or {})})
+        pins = [[route['destination'], t['product_label'], t['team'], new_index[t['pin']]]
+                for route in card['routes'] for product in route['products'] for t in product['teams']
+                if t['pin'] is not None and t['pin'] in new_index]
+        splits = [[route['destination'], t['product_label'], t['team'], new_index[k], str(tons)]
+                  for route in card['routes'] for product in route['products'] for t in product['teams']
+                  for k, tons in sorted(t['splits'].items()) if k in new_index]
+        cards.append({'origin': card['origin'], 'dest': card['dest'], 'stone': card['stone'],
+                      'lines': lines, 'pins': pins, 'splits': splits})
+    return {'basis': basis, 'cards': cards}
+
+
+def _exportDocumentPayerCardSetRebase(data, old_origins, origins):
+    """การ์ดที่บันทึกไว้ตอนนับตันอีกแบบ (เช่น นน.ต้นทาง) -> ตันตามแบบที่กำลังดู
+    ทีมที่ติ๊ก / แบ่งไว้คงเดิม ตันของบรรทัดนามเดินตามยอดทีมใหม่ · ส่วนที่กรอกเกินทีมที่ติ๊กคงไว้เท่าเดิม"""
+    def number(value):
+        tons, error = _exportDocumentPayerParseTons(str(value or ''))
+        return tons if tons and not error else Decimal('0')
+
+    cards = []
+    for card in (data or {}).get('cards') or []:
+        if card.get('origin') not in origins or card['origin'] not in old_origins:
+            cards.append(card)
+            continue
+        old, new = ({(t['destination'], t['product_label'], t['team']): t for t in o[card['origin']]['teams']}
+                    for o in (old_origins, origins))
+        before, after = {}, {}   # (บรรทัด, หิน) -> ตันจากทีมที่ติ๊ก / แบ่งไว้
+        used = {}                # ทีม -> [ตันที่แบ่งแล้ว แบบเดิม, แบบใหม่]
+        splits = []
+        parts = [x for x in card.get('splits') or [] if len(x) == 5 and tuple(x[:3]) in new]
+        for n, part in enumerate(parts):
+            key, line, tons = tuple(part[:3]), part[3], number(part[4])
+            done = used.setdefault(key, [Decimal('0'), Decimal('0')])
+            left = new[key]['tons'] - done[1]
+            last = not any(tuple(x[:3]) == key for x in parts[n + 1:])
+            full = old[key]['tons'] - done[0] - tons < EXPORT_DOC_PAYER_TON
+            value = max(left if last and full else min(tons, left), Decimal('0'))   # เดิมแบ่งครบทีม ก็ครบทีมเหมือนเดิม
+            done[0] += tons
+            done[1] += value
+            k = (line, new[key]['stone'])
+            before[k] = before.get(k, Decimal('0')) + tons
+            after[k] = after.get(k, Decimal('0')) + value
+            if value > 0:
+                splits.append(list(part[:4]) + [str(value)])
+        for pin in card.get('pins') or []:
+            key = tuple(pin[:3])
+            if len(pin) != 4 or key not in new:
+                continue
+            done = used.get(key, (Decimal('0'), Decimal('0')))
+            k = (pin[3], new[key]['stone'])
+            before[k] = before.get(k, Decimal('0')) + old[key]['tons'] - done[0]
+            after[k] = after.get(k, Decimal('0')) + new[key]['tons'] - done[1]
+
+        def moved(value, keys):
+            got = sum((before[k] for k in keys), Decimal('0'))
+            if not got:
+                return value
+            tons = sum((after[k] for k in keys), Decimal('0')) + max(number(value) - got, Decimal('0'))
+            return str(tons.quantize(EXPORT_DOC_PAYER_TON))
+
+        lines = []
+        for i, line in enumerate(card.get('lines') or []):
+            line = dict(line)
+            if line.get('tons'):
+                line['tons'] = moved(line['tons'], [k for k in before if k[0] == i])
+            line['stone_tons'] = {stone: value if value == EXPORT_DOC_GROUP_KIND_REST
+                                  else moved(value, [k for k in before if k == (i, stone)])
+                                  for stone, value in (line.get('stone_tons') or {}).items()}
+            lines.append(line)
+        cards.append(dict(card, lines=lines, splits=splits))
+    return dict(data or {}, cards=cards)
+
+
+def _exportDocumentPayerCardSetPost(data, origins):
+    """data ที่บันทึกไว้ -> ฟอร์มการ์ด (QueryDict) ให้ _exportDocumentPayerCards อ่านเหมือนผู้ใช้กดส่งมา"""
+    post = QueryDict(mutable=True)
+    cards = [c for c in (data or {}).get('cards') or [] if c.get('origin') in origins]
+    post['cards'] = str(len(cards))
+    for n, card in enumerate(cards):
+        post['card-%d-origin' % n] = card['origin']
+        post['card-%d-prev' % n] = card['origin']
+        post['card-%d-dest' % n] = card.get('dest') or ''
+        post['card-%d-prevdest' % n] = card.get('dest') or ''
+        post['card-%d-stone' % n] = card.get('stone') or ''
+        post['card-%d-prevstone' % n] = card.get('stone') or ''
+        for i, line in enumerate((card.get('lines') or [])[:EXPORT_DOC_GROUP_LINES]):
+            post['payer-%d-%d' % (n, i)] = str(line.get('payer') or '')
+            post['kind-%d-%d' % (n, i)] = line.get('kind') or EXPORT_DOC_GROUP_KIND_TONS
+            post['tons-%d-%d' % (n, i)] = line.get('tons') or ''
+            post.setlist('stone-%d-%d' % (n, i), list(line.get('stones') or []))
+            post['stons-%d-%d' % (n, i)] = json.dumps(line.get('stone_tons') or {}, ensure_ascii=False)
+        teams = {(t['rows'][0]['destination'], t['product_label'], t['team']): t['index']
+                 for t in origins[card['origin']]['teams'] if t['rows']}
+        for pin in card.get('pins') or []:
+            if len(pin) != 4:
+                continue
+            index = teams.get((pin[0], pin[1], pin[2]))
+            if index is not None:
+                post['pin-%d-%d' % (n, index)] = str(pin[3])
+        splits = {}
+        for part in card.get('splits') or []:
+            index = teams.get(tuple(part[:3])) if len(part) == 5 else None
+            if index is not None:
+                splits.setdefault(index, {})[part[3]] = part[4]
+        post['splits-%d' % n] = json.dumps(splits)
+    return post
 
 
 @login_required(login_url='login')

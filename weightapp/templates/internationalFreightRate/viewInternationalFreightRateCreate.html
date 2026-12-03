@@ -783,9 +783,11 @@
                 '<option value="cash">เงินสด</option>' +
                 '<option value="credit">เครดิต</option>' +
               '</select>' +
-              '<select class="form-select ifr-credit-days d-none" style="width: 7rem;" title="เครดิตกี่วัน">' +
-                creditDayOptions() +
-              '</select>' +
+              '<div class="input-group ifr-credit-days-box d-none" style="width: 8rem;">' +
+                '<input type="number" min="1" max="365" step="1" inputmode="numeric" ' +
+                       'class="form-control ifr-credit-days" title="เครดิตกี่วัน (1-365)" placeholder="กี่วัน" />' +
+                '<span class="input-group-text px-2">วัน</span>' +
+              '</div>' +
             '</div>') +
           // หมายเหตุเป็นข้อความอิสระ ให้กินที่ที่เหลือของบรรทัด
           bandField('col-12 col-md', 'หมายเหตุ', false,
@@ -959,19 +961,12 @@
   // เก็บลง db ช่องเดียวแบบ paytrm ของ Express : null = ยังไม่ระบุ / 0 = เงินสด / 1+ = เครดิตกี่วัน
   // บนหน้าจอแยกเป็นตัวเลือก + ช่องวัน ให้คนกรอกเข้าใจง่าย แล้วค่อยแปลงตอนส่ง
 
-  // จำนวนวันเครดิตให้เลือกจากรายการเท่านั้น (ไม่ให้พิมพ์เอง กันพิมพ์ผิด)
-  // 0 วัน = จ่ายทันที เก็บเป็น 0 ซึ่งในระบบคือ "เงินสด" (โหลดกลับมาจะขึ้นเป็นเงินสด)
-  // รายการอยู่ในฟังก์ชัน (ไม่ใช่ const ข้างนอก) เพราะแถวทีมบางแถวถูกสร้างก่อนสคริปต์วิ่งมาถึงบรรทัดนี้
-  function creditDayOptions() {
-    return '<option value="">เลือกวัน</option>' + [0, 15, 30, 60, 90, 120].map(function (d) {
-      return '<option value="' + d + '">' + d + ' วัน</option>';
-    }).join('');
-  }
-
+  // จำนวนวันเครดิตพิมพ์เองเป็นตัวเลข 1-365 (findRowsCreditWithoutDays ดักค่าผิดก่อนส่ง)
+  // จ่ายทันทีให้เลือก "เงินสด" ซึ่งเก็บเป็น 0 วัน
   function toggleCreditDays(tr) {
     const isCredit = tr.querySelector('.ifr-pay-type').value === 'credit';
     const days = tr.querySelector('.ifr-credit-days');
-    days.classList.toggle('d-none', !isCredit);
+    tr.querySelector('.ifr-credit-days-box').classList.toggle('d-none', !isCredit);
     if (!isCredit) days.value = '';
   }
 
@@ -987,15 +982,7 @@
     }
     toggleCreditDays(tr);
     if (type.value === 'credit') {
-      // ค่าเก่าที่เคยพิมพ์เองและไม่อยู่ในรายการ (เช่น 45) : เพิ่มเป็นตัวเลือกให้แถวนั้น ค่าเดิมจะได้ไม่หาย
-      const value = String(Number(creditDays));
-      if (![...days.options].some(function (o) { return o.value === value; })) {
-        const opt = document.createElement('option');
-        opt.value = value;
-        opt.textContent = value + ' วัน';
-        days.appendChild(opt);
-      }
-      days.value = value;
+      days.value = String(Number(creditDays));
     }
   }
 

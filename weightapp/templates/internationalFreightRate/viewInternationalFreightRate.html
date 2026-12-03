@@ -192,6 +192,11 @@
           จัดการต้นทาง / ปลายทาง <i class="fa-solid fa-map-location-dot"></i>
         </a>
         {% endif %}
+        {% if perms.weightapp.change_carryingweightrate %}
+        <a href="{% url 'settingWeightRange' %}" class="btn btn-outline-primary rounded-pill">
+          จัดการช่วงน้ำหนัก <i class="fa-solid fa-weight-hanging"></i>
+        </a>
+        {% endif %}
       </div>
 
       <div class="card-body">

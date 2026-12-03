@@ -17365,6 +17365,272 @@ def viewExportDocumentPayer(request):
     return render(request, 'exportDocument/payerExportDocument.html', context)
 
 
+# ---------- แบ่งนามแบบการ์ด (หน้าหลัก /exportDocument/payer/) ----------
+# Flow : ผู้ใช้กด + เพิ่มการ์ดเอง · การ์ด 1 ใบ = เลือกต้นทาง 1 ต้นทาง แล้วระบบโชว์ทุกปลายทาง ทุกหิน ทุกทีมของต้นทางนั้น
+# ผู้ใช้ติ๊กทีมที่จะเอามาคิด แล้วกรอกนาม (ตามตัน / ที่เหลือ / ทั้งหมด) · ระบบแจกทีมเครดิตน้อยก่อน ให้นามตามลำดับบรรทัด
+# นาม "ที่เหลือ" ได้ท้ายสุด · แถวที่คร่อมโควตาตัดแบ่ง 2 นาม
+# ต้นทางเดียวกันเพิ่มได้หลายการ์ด (เช่น แยกตามท่า) แต่ทีมหนึ่งอยู่ได้การ์ดเดียว · ทีมที่ไม่อยู่การ์ดไหน = ค้าง
+# ผลบันทึกลงตารางแบ่งนามชุดเดิม (เป้า + นามของแถวทีม) จึงออกไฟล์ทีละนาม / แยกเครดิต จากหน้าแบ่งนามเดิมได้ทันที
+EXPORT_DOC_GROUP_LINES = 8   # บรรทัดนามสูงสุดต่อการ์ด (หน้าเว็บโชว์เท่าที่ใช้ + ปุ่มเพิ่ม/ลบ)
+EXPORT_DOC_GROUP_MAX_CARDS = 60
+EXPORT_DOC_GROUP_KIND_TONS = 'tons'
+EXPORT_DOC_GROUP_KIND_ALL = 'all'
+EXPORT_DOC_GROUP_KIND_REST = 'rest'
+EXPORT_DOC_GROUP_KINDS = (
+    (EXPORT_DOC_GROUP_KIND_TONS, 'ตามตัน'),
+    (EXPORT_DOC_GROUP_KIND_ALL, 'ทั้งหมด'),
+    (EXPORT_DOC_GROUP_KIND_REST, 'ที่เหลือ'),
+)
+# ตันที่แสดงและใช้แบ่งนาม : ตัวแรก = ค่าเริ่มต้น (นน.จ่ายค่าบรรทุก = ค่าที่น้อยกว่าของแต่ละเที่ยว ตรงกับไฟล์ Excel)
+EXPORT_DOC_GROUP_BASES = (
+    ('pay', 'นน.น้อยสุด (ต้นทาง/ปลายทาง)'),
+    ('origin', 'นน.ต้นทาง'),
+    ('dest', 'นน.ปลายทาง'),
+)
+EXPORT_DOC_GROUP_BASIS_FIELD = {'origin': 'origin_weight', 'dest': 'dest_weight', 'pay': 'pay_weight'}
+
+
+def _exportDocumentPayerOrigins(rows, team_rows, basis):
+    """ต้นทาง -> ปลายทาง -> สินค้า หิน(ช่วงน้ำหนัก) -> ทีม แบบชีตสรุปหน้าเหมือง · 1 ทีม = 1 แถวทีมจริง
+    ตันตาม basis (ต้นทาง / ปลายทาง / จ่ายค่าบรรทุก) · ทีมในสินค้าเรียงเครดิตน้อยก่อน
+    ทีมมี index ลำดับในต้นทาง ใช้เป็นชื่อช่องติ๊ก use-<การ์ด>-<index> · o['teams'] = ทีมทั้งหมดของต้นทาง"""
+    field = EXPORT_DOC_GROUP_BASIS_FIELD[basis]
+    basis_tons = {}
+    for r in rows:
+        value = r.get(field)
+        if value is not None:
+            key = _exportDocumentPayerRowKey(_exportDocumentPayerRowFields(r))
+            basis_tons[key] = basis_tons.get(key, Decimal('0')) + Decimal(str(value))
+    origins = OrderedDict()
+    for item in sorted(team_rows, key=lambda i: (i['origin'], i['destination'], i['stone'], i['weight_carried'])):
+        o = origins.get(item['origin'])
+        if o is None:
+            o = origins[item['origin']] = {'name': item['origin'], 'tons': Decimal('0'), 'trips': 0,
+                                           'routes': OrderedDict(), 'teams': []}
+        route = o['routes'].get(item['destination'])
+        if route is None:
+            route = o['routes'][item['destination']] = {
+                'destination': item['destination'], 'label': item['route_label'],
+                'tons': Decimal('0'), 'trips': 0, 'products': OrderedDict()}
+        pkey = (item['stone'], item['weight_carried'])
+        product = route['products'].get(pkey)
+        if product is None:
+            product = route['products'][pkey] = {
+                'stone': item['stone'], 'label': item['product_label'] or EXPORT_DOC_PAYER_NO_STONE,
+                'tons': Decimal('0'), 'trips': 0, 'teams': []}
+        row = dict(item, basis_tons=basis_tons.get(item['key'], Decimal('0')))
+        team = {'team': item['team'], 'credit': item['credit'], 'credit_label': item['credit_label'],
+                'tons': row['basis_tons'], 'trips': row['trips'], 'rows': [row]}
+        product['teams'].append(team)
+        for target in (product, route, o):
+            target['tons'] += row['basis_tons']
+            target['trips'] += row['trips']
+    for o in origins.values():
+        o['routes'] = list(o['routes'].values())
+        index = 0
+        for route in o['routes']:
+            route['products'] = list(route['products'].values())
+            for product in route['products']:
+                product['teams'].sort(key=lambda t: (_exportDocumentCreditSort(t['credit']), t['team']))
+                for team in product['teams']:
+                    team['index'] = index
+                    team['destination'] = route['destination']
+                    team['stone'] = product['stone']
+                    team['product_label'] = product['label']
+                    o['teams'].append(team)
+                    index += 1
+    return origins
+
+
+def _exportDocumentPayerLineOverlap(a, b):
+    """หินของ 2 บรรทัดทับกันไหม · ว่าง = ทุกหิน (ทับทุกบรรทัด)"""
+    return not a['stones'] or not b['stones'] or bool(set(a['stones']) & set(b['stones']))
+
+
+def _exportDocumentPayerLineSameStones(a, b):
+    """หินชนกันตรง ๆ : ทั้งคู่ไม่เลือกหิน หรือเลือกหินซ้ำกัน
+    (บรรทัดไม่เลือกหินคู่กับบรรทัดเลือกหิน ไม่นับ : บรรทัดเลือกหินแจกก่อน อีกบรรทัดได้ส่วนที่เหลือ)"""
+    if not a['stones'] and not b['stones']:
+        return True
+    return bool(set(a['stones']) & set(b['stones']))
+
+
+def _exportDocumentPayerGroupLines(post, index, company_ids):
+    """ช่องกรอกนามของการ์ดที่ index : payer-<n>-<i> / stone-<n>-<i> (ติ๊กได้หลายหิน · ไม่ติ๊ก = ทุกหิน)
+    / kind-<n>-<i> / tons-<n>-<i>
+    คืน (lines [{'payer', 'stones', 'kind', 'tons', 'raw_payer', 'raw_tons'}] ครบทุกช่องไว้แสดงกลับ, errors)
+    บรรทัดที่หินทับกัน : นามซ้ำไม่ได้ · "ทั้งหมด" อยู่คู่บรรทัดอื่นไม่ได้ · "ที่เหลือ" ได้บรรทัดเดียว"""
+    lines, errors = [], []
+    getlist = getattr(post, 'getlist', None)
+    for i in range(EXPORT_DOC_GROUP_LINES):
+        raw_payer = (post.get('payer-%d-%d' % (index, i)) or '').strip()
+        name = 'stone-%d-%d' % (index, i)
+        stones = [s for s in (getlist(name) if getlist else []) if s]
+        kind = post.get('kind-%d-%d' % (index, i)) or EXPORT_DOC_GROUP_KIND_TONS
+        raw_tons = post.get('tons-%d-%d' % (index, i)) or ''
+        # ตันรายหินที่กรอกในบรรทัด (JSON {หิน: ตัน | 'rest' = รับที่เหลือ}) : ไว้แสดงกลับ/บันทึกเท่านั้น
+        # ตันที่ใช้แบ่งจริงคือทีมที่ติ๊ก (pin) + ช่องตันรวมของบรรทัด
+        try:
+            stone_tons = json.loads(post.get('stons-%d-%d' % (index, i)) or '{}')
+        except ValueError:
+            stone_tons = {}
+        if not isinstance(stone_tons, dict):
+            stone_tons = {}
+        stone_tons = {str(k): str(v) for k, v in stone_tons.items() if k in stones and str(v).strip()}
+        line = {'payer': None, 'stones': stones, 'kind': kind, 'tons': None,
+                'raw_payer': raw_payer, 'raw_tons': raw_tons, 'stone_tons': stone_tons,
+                'stone_tons_json': json.dumps(stone_tons, ensure_ascii=False)}
+        lines.append(line)
+        if not raw_payer:
+            continue
+        try:
+            payer = int(raw_payer)
+        except ValueError:
+            payer = None
+        if payer not in company_ids:
+            errors.append('ไม่พบนามที่เลือก')
+            continue
+        line['payer'] = payer
+        if kind == EXPORT_DOC_GROUP_KIND_TONS:
+            tons, error = _exportDocumentPayerParseTons(raw_tons)
+            if error:
+                errors.append('ตัน %s' % error)
+            elif not tons:
+                errors.append('ยังไม่ได้กรอกตัน หรือกด "ที่เหลือ"')
+            line['tons'] = tons
+        elif kind not in (EXPORT_DOC_GROUP_KIND_ALL, EXPORT_DOC_GROUP_KIND_REST):
+            errors.append('ไม่รู้จักแบบที่เลือก')
+    used = [(i, l) for i, l in enumerate(lines, 1) if l['payer'] is not None]
+    for x, (i, a) in enumerate(used):
+        for j, b in used[x + 1:]:
+            if a['payer'] == b['payer']:
+                if _exportDocumentPayerLineOverlap(a, b):
+                    errors.append('บรรทัด %d กับ %d เป็นนามเดียวกันและหินทับกัน' % (i, j))
+            elif any(ln['kind'] == EXPORT_DOC_GROUP_KIND_ALL and (not ln['stones'] or _exportDocumentPayerLineSameStones(a, b))
+                     for ln in (a, b)):
+                errors.append('บรรทัด %d กับ %d : "ทั้งหมด" ใช้ได้กับนามเดียวของหินนั้น' % (i, j))
+            elif a['kind'] == b['kind'] == EXPORT_DOC_GROUP_KIND_REST and _exportDocumentPayerLineSameStones(a, b):
+                errors.append('บรรทัด %d กับ %d : "ที่เหลือ" ของหินเดียวกันใส่ได้นามเดียว' % (i, j))
+    return lines, errors
+
+
+def _exportDocumentPayerGroupSplits(raw):
+    """ทีมที่แบ่งหลายนาม (splits-<การ์ด>) : JSON {index ทีม: {บรรทัด: ตัน}} · ค่าที่อ่านไม่ออก / 0 ตัดทิ้ง"""
+    try:
+        data = json.loads(raw or '{}')
+    except ValueError:
+        return {}
+    out = {}
+    for team, parts in (data.items() if isinstance(data, dict) else ()):
+        for line, value in (parts.items() if isinstance(parts, dict) else ()):
+            tons, error = _exportDocumentPayerParseTons(str(value))
+            try:
+                team_index, line_index = int(team), int(line)
+            except ValueError:
+                continue
+            if tons and not error and tons.is_finite() and 0 <= line_index < EXPORT_DOC_GROUP_LINES:
+                out.setdefault(team_index, {})[line_index] = tons
+    return out
+
+
+def _exportDocumentPayerGroupAllocate(group, lines, pins=None, splits=None):
+    """แจกแถวทีม (เรียงเครดิตน้อยก่อนแล้ว) ให้นาม · บรรทัดที่เลือกหิน แจกเฉพาะแถวของหินที่เลือก
+    ลำดับ : ตามตัน (ระบุหิน) -> ตามตัน (ทุกหิน) -> ทั้งหมด / ที่เหลือ (ระบุหิน) -> ทั้งหมด / ที่เหลือ (ทุกหิน)
+    แต่ละกลุ่มตามลำดับบรรทัดที่กรอก · แถวที่คร่อมโควตาถูกตัดแบ่ง
+    pins {id(row): ลำดับบรรทัด} = ทีมที่ผู้ใช้ระบุนามเอง : ได้ทั้งแถวก่อนใคร และนับเข้าตันของบรรทัดนั้น
+    splits {id(row): {ลำดับบรรทัด: ตัน}} = ทีมที่แบ่งหลายนาม : แต่ละนามได้ตันที่กรอกพอดี ส่วนที่เหลือของทีมไปที่ pin
+    (ไม่มี pin = แจกต่อตามลำดับปกติ แต่ไม่ย้อนให้นามที่กรอกตันไว้แล้ว)
+    คืน (pieces [(row, payer, ตันตาม basis)], ตันที่ไม่มีใครรับ, ตันที่กรอกเกินยอดที่เอามาคิด)"""
+    rows = group['rows']
+    used = [l for l in lines if l['payer'] is not None]
+    fixed = [l for l in used if l['kind'] == EXPORT_DOC_GROUP_KIND_TONS]
+    open_ = [l for l in used if l['kind'] != EXPORT_DOC_GROUP_KIND_TONS]
+    order = ([l for l in fixed if l.get('stones')] + [l for l in fixed if not l.get('stones')]
+             + [l for l in open_ if l.get('stones')] + [l for l in open_ if not l.get('stones')])
+    left = [r['basis_tons'] for r in rows]
+    done = [False] * len(rows)
+    pieces = []
+    short = Decimal('0')
+    pinned_tons = {}
+    for i, r in enumerate(rows):
+        row_splits = (splits or {}).get(id(r)) or {}
+        for k, tons in sorted(row_splits.items()):
+            pieces.append((r, lines[k]['payer'], tons))
+            pinned_tons[k] = pinned_tons.get(k, Decimal('0')) + tons
+            left[i] -= tons
+        if row_splits and left[i] < EXPORT_DOC_PAYER_TON:
+            left[i] = Decimal('0')
+            done[i] = True
+            continue
+        k = (pins or {}).get(id(r))
+        if k is None or lines[k]['payer'] is None:
+            continue
+        pieces.append((r, lines[k]['payer'], max(left[i], Decimal('0'))))
+        pinned_tons[k] = pinned_tons.get(k, Decimal('0')) + max(left[i], Decimal('0'))
+        left[i] = Decimal('0')
+        done[i] = True
+    for line in order:
+        stones = set(line.get('stones') or ())
+        need = None
+        k = next(x for x, l in enumerate(lines) if l is line)
+        if line['kind'] == EXPORT_DOC_GROUP_KIND_TONS:
+            need = max(line['tons'] - pinned_tons.get(k, Decimal('0')), Decimal('0'))
+        for i, r in enumerate(rows):
+            if need is not None and need < EXPORT_DOC_PAYER_TON:
+                break
+            if done[i] or (stones and r.get('stone') not in stones) or k in ((splits or {}).get(id(r)) or {}):
+                continue
+            if left[i] <= 0:
+                # แถวที่ไม่มีน้ำหนักฝั่งนี้เลย : ให้ทั้งแถวกับนามที่กำลังแจกอยู่
+                pieces.append((r, line['payer'], Decimal('0')))
+                done[i] = True
+                continue
+            take = left[i] if need is None else min(left[i], need)
+            pieces.append((r, line['payer'], take))
+            left[i] -= take
+            if need is not None:
+                need -= take
+            if left[i] < EXPORT_DOC_PAYER_TON:
+                done[i] = True
+        if need is not None and need >= EXPORT_DOC_PAYER_TON:
+            short += need
+    unassigned = sum((left[i] for i in range(len(rows)) if not done[i]), Decimal('0'))
+    return pieces, unassigned, short
+
+
+def _exportDocumentPayerCardPieces(pieces, names, allocations, summary):
+    """pieces ของการ์ด -> นามของแถวทีม (allocations : คีย์แถว -> [(นาม, ตันจ่ายค่าบรรทุก | None ทั้งแถว)])
+    + สรุปนาม × เครดิต · คืนรายการไว้โชว์ในตารางผลของการ์ด"""
+    by_row = OrderedDict()
+    for row, payer, take in pieces:
+        by_row.setdefault(row['key'], (row, []))[1].append((payer, take))
+    shown = []
+    for key, (row, parts) in by_row.items():
+        given = sum((t for _p, t in parts), Decimal('0'))
+        whole = len(parts) == 1 and (row['basis_tons'] <= 0 or row['basis_tons'] - given < EXPORT_DOC_PAYER_TON)
+        full = row['basis_tons'] - given < EXPORT_DOC_PAYER_TON
+        alloc = []
+        for n, (payer, take) in enumerate(parts, 1):
+            if whole:
+                pay, share = None, Decimal('1')
+            else:
+                share = (take / row['basis_tons']) if row['basis_tons'] > 0 else Decimal('0')
+                pay = (row['tons'] * share).quantize(EXPORT_DOC_PAYER_TON)
+                if full and n == len(parts):
+                    # แบ่งครบทั้งแถว : นามสุดท้ายรับเศษปัด ไม่งั้นรวมเกินแถว 0.001 แล้วออกไฟล์ไม่ได้
+                    pay = row['tons'] - sum((x for _p, x in alloc), Decimal('0'))
+            alloc.append((payer, pay))
+            s = summary.setdefault((payer, row.get('credit')),
+                                   {'tons': Decimal('0'), 'pay': Decimal('0'), 'trips': Decimal('0')})
+            s['tons'] += row['basis_tons'] if whole else take
+            s['pay'] += row['tons'] if pay is None else pay
+            s['trips'] += row['trips'] * share
+        allocations[key] = alloc
+        shown.append({'row': row, 'whole': whole,
+                      'parts': [{'name': names[p], 'tons': t} for p, t in parts]})
+    return shown
+
+
 @login_required(login_url='login')
 def exportExcelPayerDocument(request):
     """ไฟล์บัญชี (ปะหน้า / สรุปจ่ายรถร่วม) ของนามที่จ่ายหนึ่งนาม ตามแถวทีมที่บัญชีเลือกให้นามนี้

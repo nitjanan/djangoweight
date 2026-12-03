@@ -318,77 +318,7 @@
       </div>
     </form>
 
-    <div class="card">
-      <div class="card-header">
-        <h5 class="card-title mb-1">④ ออกไฟล์บัญชีทีละนาม (ปะหน้า + สรุปจ่ายรถร่วม)</h5>
-        <p class="text-muted small mb-0">
-          ไฟล์ของนาม = เที่ยวของแถวทีมที่นามนั้นรับ น้ำหนักจริงทุกเที่ยว ·
-          แถวที่แบ่งหลายนาม ชีตสรุปคิดตามตันที่กรอก (ค่าขนส่ง = อัตรา × ตันที่รับ) ·
-          ส่วนที่ค้าง stock ไม่อยู่ในไฟล์ของนามไหน ·
-          ชีต oil ติดไว้ให้ดู แต่สรุปจ่ายรถร่วมของไฟล์นาม<strong>ยังไม่หักค่าน้ำมัน</strong> (หักเองตอนจ่าย)
-        </p>
-      </div>
-      <div class="card-body">
-        {% if not plan.can_export %}
-        <div class="alert alert-light-danger color-danger mb-2">
-          {% if plan.over_rows %}มีแถวทีมที่แบ่งตันเกินยอดของแถว {{ plan.over_rows }} แถว (สีแดง) · {% endif %}
-          {% if plan.target_errors %}มีนามที่เลือกเกินเป้า / เลือกหินที่ยังไม่ได้ตั้งเป้า {{ plan.target_errors }} ช่อง (ข้อ ②) · {% endif %}
-          {% if not plan.row_count %}เดือนนี้ไม่มีเที่ยวให้แบ่ง{% else %}แก้ก่อนถึงจะออกไฟล์ได้{% endif %}
-        </div>
-        {% endif %}
-        <p class="small text-muted mb-2">
-          ปุ่มขึ้นเฉพาะนามที่บันทึกเป้า / แถวทีมไว้แล้ว · กดได้เมื่อแบ่งครบเป้าทุกหิน ·
-          แยกไฟล์ตามเครดิตของทีม (จากเงื่อนไขการชำระเงินในสัญญาค่าขนส่ง) เครดิตน้อยก่อน หรือกด "รวมทั้งหมด"
-        </p>
-        {% for c in plan.companies %}{% if c.target or c.tons %}
-        {% with ok=plan.can_export|yesno:"1," %}
-        <div class="border rounded p-2 mb-2">
-          <div class="fw-bold mb-1">
-            {{ c.name }}
-            <span class="fw-normal text-muted">({{ c.tons|floatformat:3|intcomma }} / เป้า {{ c.target|floatformat:3|intcomma }} ตัน)</span>
-            {% if not c.complete %}<span class="small payer-short ms-2">ยังไม่ครบเป้า : {{ c.problems|join:", "|default:"ยังไม่ได้ตั้งเป้า" }}</span>{% endif %}
-          </div>
-          <div class="d-flex flex-wrap gap-2">
-            {% for g in c.credit_groups %}
-            <a class="btn btn-sm {% if ok and c.complete %}btn-outline-success{% else %}btn-outline-secondary disabled{% endif %}"
-               href="{% url 'exportExcelPayerDocument' %}?month={{ selected_month }}&amp;company={{ c.id }}&amp;credit={{ g.param }}">
-              <i class="fa-solid fa-file-excel"></i> {{ g.label }} ({{ g.tons|floatformat:3|intcomma }} ตัน)
-            </a>
-            {% endfor %}
-            <a class="btn btn-sm {% if ok and c.complete %}btn-success{% else %}btn-outline-secondary disabled{% endif %}"
-               href="{% url 'exportExcelPayerDocument' %}?month={{ selected_month }}&amp;company={{ c.id }}">
-              <i class="fa-solid fa-file-excel"></i> รวมทั้งหมด ({{ c.tons|floatformat:3|intcomma }} ตัน)
-            </a>
-          </div>
-        </div>
-        {% endwith %}
-        {% endif %}{% endfor %}
-        {% with a=plan.all_payers %}{% if a.show %}
-        {% with ok=plan.can_export|yesno:"1," %}
-        <div class="border border-success rounded p-2 mb-2">
-          <div class="fw-bold mb-1">
-            รวมทุกนาม
-            <span class="fw-normal text-muted">({{ a.tons|floatformat:3|intcomma }} / เป้า {{ a.target|floatformat:3|intcomma }} ตัน · {{ a.names|join:", " }})</span>
-            {% if not a.complete %}<span class="small payer-short ms-2">ยังมีนามที่ไม่ครบเป้า</span>{% endif %}
-          </div>
-          <div class="small text-muted mb-1">ไฟล์เดียวของทุกแถวที่แบ่งให้นามแล้ว (ไม่รวมค้าง stock) · ทีมที่แบ่งให้หลายนามรวมเป็นก้อนเดียว</div>
-          <div class="d-flex flex-wrap gap-2">
-            {% for g in a.credit_groups %}
-            <a class="btn btn-sm {% if ok and a.complete %}btn-outline-success{% else %}btn-outline-secondary disabled{% endif %}"
-               href="{% url 'exportExcelPayerDocument' %}?month={{ selected_month }}&amp;company={{ plan.all_payers_param }}&amp;credit={{ g.param }}">
-              <i class="fa-solid fa-file-excel"></i> {{ g.label }} ({{ g.tons|floatformat:3|intcomma }} ตัน)
-            </a>
-            {% endfor %}
-            <a class="btn btn-sm {% if ok and a.complete %}btn-success{% else %}btn-outline-secondary disabled{% endif %}"
-               href="{% url 'exportExcelPayerDocument' %}?month={{ selected_month }}&amp;company={{ plan.all_payers_param }}">
-              <i class="fa-solid fa-file-excel"></i> รวมทุกนาม ({{ a.tons|floatformat:3|intcomma }} ตัน)
-            </a>
-          </div>
-        </div>
-        {% endwith %}
-        {% endif %}{% endwith %}
-      </div>
-    </div>
+    {% include "exportDocument/_payerExportButtons.html" %}
     {% endif %}
   </section>
 </div>

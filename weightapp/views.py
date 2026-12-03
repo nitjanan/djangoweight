@@ -17315,6 +17315,14 @@ def _exportDocumentPayerLoad(selected_month):
             list(ExportDocumentPayerRowAllocation.objects.filter(month=month_start)))
 
 
+def _exportDocumentPayerNotApproved(rows, filters):
+    """จำนวนช่องวัน × ต้นทางที่หน้าเหมืองยังไม่อนุมัติ : เตือนว่ากำลังแบ่งจากข้อมูลที่อาจยังเปลี่ยน"""
+    carry_rows = _exportDocumentRows(filters['carry_empty_qs'], filters['own_port_bws'],
+                                     filters['own_port_customers'])
+    return sum(1 for i in _exportDocumentDayApprovals(rows, carry_rows)
+               if i['status'] != EXPORT_DOC_APPROVAL_APPROVED)
+
+
 @login_required(login_url='login')
 def viewExportDocumentPayer(request):
     """บัญชีแบ่งนามที่จ่าย (issue #137) : เป้าตันต่อชนิดหิน + เลือกนามให้แถวทีมแบบใบปะหน้า + ปุ่มออกไฟล์ทีละนาม"""
@@ -17333,7 +17341,7 @@ def viewExportDocumentPayer(request):
 
     if request.method == 'POST' and rows is not None:
         _exportDocumentPayerSave(request, _exportDocumentMonthStart(selected_month), companies, team_rows)
-        return redirect('%s?month=%s' % (reverse('viewExportDocumentPayer'), selected_month))
+        return redirect('%s?month=%s' % (reverse('viewExportDocumentPayerOld'), selected_month))
 
     plan = None
     not_approved = 0
@@ -17341,11 +17349,7 @@ def viewExportDocumentPayer(request):
         targets, row_allocs = _exportDocumentPayerLoad(selected_month)
         _exportDocumentPayerOriginCompanies(team_rows)
         plan = _exportDocumentPayerPlan(team_rows, targets, row_allocs, companies)
-        # ช่องวัน × ต้นทางที่หน้าเหมืองยังไม่อนุมัติ : เตือนว่ากำลังแบ่งจากข้อมูลที่อาจยังเปลี่ยน
-        carry_rows = _exportDocumentRows(filters['carry_empty_qs'], filters['own_port_bws'],
-                                         filters['own_port_customers'])
-        not_approved = sum(1 for i in _exportDocumentDayApprovals(rows, carry_rows)
-                           if i['status'] != EXPORT_DOC_APPROVAL_APPROVED)
+        not_approved = _exportDocumentPayerNotApproved(rows, filters)
 
     context = {
         'export_document_page': 'active',

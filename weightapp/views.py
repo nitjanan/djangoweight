@@ -17514,8 +17514,10 @@ def viewExportDocumentPayer(request):
     team_rows = _exportDocumentPayerTeamRows(rows) if rows is not None else []
 
     if request.method == 'POST' and rows is not None:
-        _exportDocumentPayerSave(request, _exportDocumentMonthStart(selected_month), companies, team_rows)
-        return redirect('%s?month=%s' % (reverse('viewExportDocumentPayerOld'), selected_month))
+        month_start = _exportDocumentMonthStart(selected_month)
+        _exportDocumentPayerSave(request, month_start, companies, team_rows)
+        # เดือนใน URL สร้างจากวันที่ที่แปลงแล้ว ไม่ต่อข้อความที่ผู้ใช้ส่งมาตรง ๆ
+        return redirect('%s?month=%s' % (reverse('viewExportDocumentPayerOld'), month_start.strftime('%Y-%m')))
 
     plan = None
     not_approved = 0

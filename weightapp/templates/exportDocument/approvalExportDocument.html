@@ -257,6 +257,59 @@
         </div>
         {% endif %}
 
+        {% comment %}
+        ทีมรถร่วม แต่ประเภทการบรรทุกเป็น "รับเอง" (เส้นทางมีราคาแล้ว) : น่าจะกดผิดที่ตาชั่ง
+        เตือนอย่างเดียว ไม่ทำให้วันนี้อนุมัติไม่ได้ (ดู EXPORT_DOC_SELF_PICKUP)
+        {% endcomment %}
+        {% if d.self_pickup_list %}
+        <div id="self-pickup" class="mt-3">
+          <h6 class="text-warning-emphasis mb-1">
+            <i class="fa-solid fa-triangle-exclamation"></i>
+            ใบชั่งที่ไม่ได้นับ เพราะทีมรถร่วมแต่ประเภทการบรรทุกเป็น "รับเอง" ({{ d.self_pickup_list|length }} ใบ)
+          </h6>
+          <p class="small text-muted mb-2">
+            เตือนเฉย ๆ อนุมัติวันนี้ได้ตามปกติ · ถ้าเป็นเที่ยวรถร่วมส่งจริง ให้แก้ช่อง "ประเภทการบรรทุก" ในใบชั่งเป็น
+            "{{ carry_type }}" แล้วเที่ยวจะเข้ารายงานเอง (ข้อมูลเปลี่ยน วันนี้ต้องตรวจและอนุมัติใหม่)
+          </p>
+          <div class="trip-scroll">
+            <table class="table table-sm table-striped trip-table mb-0">
+              <thead>
+                <tr>
+                  <th class="trip-num">#</th>
+                  <th>เลขที่ชั่ง</th>
+                  <th>ชั่งที่</th>
+                  <th>ทะเบียนรถ</th>
+                  <th>ทีมรถร่วม</th>
+                  <th>ชนิดแร่/หิน</th>
+                  <th>ปลายทาง</th>
+                  <th class="trip-num">นน.ต้นทาง</th>
+                  <th class="trip-num">นน.ปลายทาง</th>
+                  <th>ประเภทการบรรทุก</th>
+                  <th>weight_id</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for t in d.self_pickup_list %}
+                <tr>
+                  <td class="trip-num">{{ forloop.counter }}</td>
+                  <td>{{ t.doc_id }}</td>
+                  <td>{{ t.bws_id }}</td>
+                  <td>{{ t.car_registration|default:"-" }}</td>
+                  <td>{{ t.team }}</td>
+                  <td>{{ t.stone|default:"-" }}</td>
+                  <td>{{ t.destination }}</td>
+                  <td class="trip-num">{{ t.origin_weight|floatformat:2 }}</td>
+                  <td class="trip-num">{{ t.dest_weight|floatformat:2 }}</td>
+                  <td class="trip-missing">{{ t.carry_type }}</td>
+                  <td>{{ t.weight_id }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        {% endif %}
+
         <hr>
         {% if d.status == 'ready' or d.status == 'changed' %}
         <div class="d-flex flex-wrap align-items-center gap-2">
@@ -441,6 +494,13 @@
                     </span>
                     {% else %}
                     <span class="badge bg-secondary" title="หาต้นทางนี้ในตารางจัดการต้นทาง / ปลายทางไม่เจอ ผูกการอนุมัติไม่ได้">ไม่ทราบต้นทาง</span>
+                    {% endif %}
+                    {# เตือนอย่างเดียว ไม่เปลี่ยนสถานะ : ใบรับเองที่มีทีม (ดู EXPORT_DOC_SELF_PICKUP) #}
+                    {% if c.self_pickup %}
+                    <a class="badge bg-warning text-dark" title="ทีมรถร่วม แต่ประเภทการบรรทุกเป็น รับเอง ไม่นับในรายงาน ดูรายการ"
+                       href="?month={{ selected_month }}&amp;date={{ day_link }}&amp;origin={{ c.origin_id }}#self-pickup">
+                      ⚠ รับเอง {{ c.self_pickup }}
+                    </a>
                     {% endif %}
                   </div>
                   {% endwith %}

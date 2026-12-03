@@ -11677,6 +11677,19 @@ def _exportDocumentCarryEmptyQ():
     return Q(carry_type_name__isnull=True) | Q(carry_type_name='')
 
 
+# ใบ "รับเอง" ที่มีทีมรถร่วม : ไม่นับในรายงาน (กติกาเดิม ไม่เปลี่ยน) แต่ถ้าเส้นทางมีใบราคาแล้ว ขึ้นเป็นคำเตือน
+# เส้นทางที่มีใบราคา = เส้นที่จ่ายค่าขนส่งให้รถร่วม ใบ "รับเอง" บนเส้นนี้จึงน่าจะกดผิด
+# (พ.ย. 2569 ตาชั่งท่าเรือกดทีมร้อยเกาะขนส่งเป็น "รับเอง" เดือนละ 26-33 ใบ ทั้งที่ทีมเดียวกันเส้นเดียวกันเป็น "ส่งให้")
+# ตัดสินจากตัวใบเองใบเดียว ไม่ดูประวัติของทีม ต้นเดือนที่ยังไม่มีใบอื่นให้เทียบก็เตือนได้
+# เตือนอย่างเดียว : ไม่ทำให้วันนั้นอนุมัติไม่ได้ (ต่างจากใบประเภทการบรรทุกว่าง)
+EXPORT_DOC_SELF_PICKUP = 'รับเอง'
+
+
+def _exportDocumentSelfPickupQ():
+    return (Q(carry_type_name=EXPORT_DOC_SELF_PICKUP)
+            & ~Q(car_team_name__isnull=True) & ~Q(car_team_name=''))
+
+
 def _exportDocumentCarryQ():
     """ประเภทการบรรทุกที่นับเข้ารายงาน : ส่งให้ เท่านั้น"""
     return Q(carry_type_name=EXPORT_DOC_CARRY_TYPE)
@@ -13884,7 +13897,7 @@ def _exportDocumentBaseQuerySet(own_port_bws, other_bws, export_customers, own_p
     ใช้ร่วมกันทั้งหน้า export และแผงเที่ยวคิดเงินไม่ได้ในหน้า weight table
     สองหน้าต้องนับจากชุดเดียวกัน ไม่งั้นตัวเลขไม่ตรงกันแล้วไม่รู้จะเชื่อหน้าไหน
 
-    include_carry_empty : ติดใบที่ประเภทการบรรทุกว่างมาด้วย (ไม่นับในรายงาน)
+    include_carry_empty : ติดใบที่ประเภทการบรรทุกว่าง และใบ "รับเอง" ที่มีทีมมาด้วย (ไม่นับในรายงาน ใช้ทำคำเตือน)
     หน้า export ใช้ไล่ทั้งเดือนรอบเดียวแล้วแยกเป็นรายงาน + คำเตือนเอง ไม่ต้องไล่ตาราง weight สองรอบ
     """
     # หน้านี้รวมทั้ง 2 เคสไว้ด้วยกัน เงื่อนไขร่วมคือประเภทการบรรทุก "ส่งให้"
@@ -13893,7 +13906,7 @@ def _exportDocumentBaseQuerySet(own_port_bws, other_bws, export_customers, own_p
     #         ถ้าไม่กรองด้วยปลายทาง จะกวาดการขายในประเทศเข้ามาทั้งหมด (~150,000 เที่ยว)
     carry_q = _exportDocumentCarryQ()
     if include_carry_empty:
-        carry_q |= _exportDocumentCarryEmptyQ()
+        carry_q |= _exportDocumentCarryEmptyQ() | _exportDocumentSelfPickupQ()
     base_qs = Weight.objects.filter(
         Q(bws_id__in=own_port_bws)
         | Q(bws_id__in=other_bws, customer_id__in=export_customers),
@@ -14053,6 +14066,8 @@ def _exportDocumentQuerySet(request, params=None):
     # ประเภทการบรรทุกว่าง : ไม่นับในรายงาน แยกออกไปเป็นคำเตือน (ดู EXPORT_DOC_CARRY_TYPE)
     # แยกหลังตัวกรองบนจอ คำเตือนจะได้ตรงกับที่เลือกไว้
     carry_empty_qs = qs.filter(_exportDocumentCarryEmptyQ())
+    # ใบ "รับเอง" ที่มีทีม : ไม่นับเหมือนกัน แยกเป็นคำเตือนอีกกล่อง (ดู EXPORT_DOC_SELF_PICKUP)
+    self_pickup_qs = qs.filter(_exportDocumentSelfPickupQ())
     qs = qs.filter(_exportDocumentCarryQ())
     option_qs = option_qs.filter(_exportDocumentCarryQ())
 
@@ -14068,6 +14083,9 @@ def _exportDocumentQuerySet(request, params=None):
     option_qs = option_qs.filter(route_q)
     # เตือนเฉพาะใบว่างที่เส้นทางมีราคาแล้ว = ใบที่ถ้าแก้เป็น "ส่งให้" จะเข้ารายงานทันที
     carry_empty_qs = (carry_empty_qs.filter(route_q)
+                      .select_related('bws', 'bws__company')
+                      .order_by('-date', '-weight_id'))
+    self_pickup_qs = (self_pickup_qs.filter(route_q)
                       .select_related('bws', 'bws__company')
                       .order_by('-date', '-weight_id'))
 
@@ -14096,6 +14114,8 @@ def _exportDocumentQuerySet(request, params=None):
         'include_cancel': include_cancel,
         # ใบที่ประเภทการบรรทุกว่าง ผ่านตัวกรองบนจอและเส้นทางมีราคาแล้ว ใช้ทำคำเตือนด้านบน
         'carry_empty_qs': carry_empty_qs,
+        # ใบ "รับเอง" ที่มีทีม ผ่านตัวกรองบนจอและเส้นทางมีราคาแล้ว : น่าจะกดผิด ใช้ทำคำเตือน (ไม่บล็อกอะไร)
+        'self_pickup_qs': self_pickup_qs,
         'base_qs': base_qs,
         'option_qs': option_qs,
         # เที่ยวที่ผ่านตัวกรองบนจอแต่เส้นทางไม่มีในหน้าค่าขนส่ง ใช้ทำกล่องเตือนสีเทา
@@ -14204,9 +14224,13 @@ def _exportDocumentRows(weights, own_port_bws=None, own_port_customers=None):
             # นอกไฟล์ template : โชว์บนหน้าเว็บอย่างเดียว ไม่ได้ลงไฟล์ excel
             'carry_type': w.carry_type_name or EXPORT_DOC_CARRY_EMPTY_LABEL,
             'carry_empty': _exportDocumentCarryIsEmpty(w.carry_type_name),
+            'self_pickup': w.carry_type_name == EXPORT_DOC_SELF_PICKUP,
         })
     return rows
 
+
+# กลุ่มเที่ยวที่อยู่นอกรายงาน (ใช้ queryset ของมันเอง) : ไม่มีคีย์เส้นทาง / ต้นทางให้กรองต่อ
+EXPORT_DOC_OUTSIDE_PROBLEMS = ('off_route', 'carry_empty', 'self_pickup')
 
 # ปุ่มในกล่องเตือนหน้า /exportDocument/ (?problem=) : กรองตารางรายเที่ยวให้เหลือเฉพาะเที่ยวกลุ่มนั้น
 # ค่า -> (ป้ายที่โชว์ตอนกรองอยู่, เงื่อนไขของแถว) ใช้สถานะที่ _exportDocumentAssignWeightCarried เติมไว้
@@ -14227,6 +14251,7 @@ EXPORT_DOC_PROBLEM_FILTERS = {
                  lambda r: bool(_exportDocumentApprovalReasons(r))),
     'off_route': ('เส้นทางยังไม่มีในหน้าค่าขนส่ง (ไม่นับในรายงาน)', None),
     'carry_empty': ('ประเภทการบรรทุกว่าง (ไม่นับในรายงาน)', None),
+    'self_pickup': ('ทีมรถร่วม แต่ประเภทการบรรทุกเป็น "รับเอง" (ไม่นับในรายงาน)', None),
 }
 
 
@@ -14273,6 +14298,13 @@ def viewExportDocument(request):
                               .annotate(trips=Count('weight_id'))
                               .order_by('-trips', 'bws_id'))
     summary['carry_empty_count'] = sum(b['trips'] for b in carry_empty_by_bws)
+    # คำเตือน "รับเอง" ที่มีทีม (ไม่นับในรายงาน) : แยกตามตาชั่งแบบเดียวกัน
+    self_pickup_by_bws = list(filters['self_pickup_qs']
+                              .order_by()
+                              .values('bws_id')
+                              .annotate(trips=Count('weight_id'))
+                              .order_by('-trips', 'bws_id'))
+    summary['self_pickup_count'] = sum(b['trips'] for b in self_pickup_by_bws)
 
     own_port_customers = filters['own_port_customers']
 
@@ -14323,6 +14355,8 @@ def viewExportDocument(request):
         table_qs = filters['off_route_qs']
     elif problem == 'carry_empty':
         table_qs = filters['carry_empty_qs']
+    elif problem == 'self_pickup':
+        table_qs = filters['self_pickup_qs']
     elif problem:
         match = EXPORT_DOC_PROBLEM_FILTERS[problem][1]
         table_qs = qs.filter(weight_id__in=[r['weight_id'] for r in all_rows if match(r)])
@@ -14331,7 +14365,7 @@ def viewExportDocument(request):
     route_summary, route_totals = _exportDocumentRouteSummary(all_rows)
     selected_route = request.GET.get('route') or ''
     route_label = ''
-    if selected_route and problem not in ('off_route', 'carry_empty'):
+    if selected_route and problem not in EXPORT_DOC_OUTSIDE_PROBLEMS:
         picked = next((e for e in route_summary if e['key'] == selected_route), None)
         if picked is None:
             selected_route = ''
@@ -14344,7 +14378,7 @@ def viewExportDocument(request):
     # ?origin= : กรองตารางรายเที่ยวเหลือต้นทางเดียว (กดจากช่องในตารางอนุมัติรายวัน คู่กับ date_from/date_to)
     selected_origin = request.GET.get('origin') or ''
     origin_label = ''
-    if selected_origin.isdigit() and problem not in ('off_route', 'carry_empty'):
+    if selected_origin.isdigit() and problem not in EXPORT_DOC_OUTSIDE_PROBLEMS:
         origin_id = int(selected_origin)
         origin_rows = [r for r in all_rows if r.get('origin_map_id') == origin_id]
         origin_label = origin_rows[0]['origin'] if origin_rows else ''
@@ -14407,6 +14441,7 @@ def viewExportDocument(request):
         ],
         'include_cancel': include_cancel,
         'carry_empty_by_bws': carry_empty_by_bws,
+        'self_pickup_by_bws': self_pickup_by_bws,
         'bws_options': filters['bws_options'],
         'team_options': team_options,
         'stone_options': stone_options,
@@ -15510,12 +15545,15 @@ def _exportDocumentDayFingerprint(rows):
     return hashlib.sha256(repr(parts).encode('utf-8')).hexdigest()
 
 
-def _exportDocumentDayApprovals(trip_rows, carry_empty_rows=()):
+def _exportDocumentDayApprovals(trip_rows, carry_empty_rows=(), self_pickup_rows=()):
     """จัดเที่ยวเป็นกลุ่ม วันที่ × ต้นทาง พร้อมสถานะอนุมัติ (อ่าน db อย่างเดียว ไม่เขียน)
 
     trip_rows        : แถวรายเที่ยวในรายงาน ผ่าน _exportDocumentAssignWeightCarried แล้ว
     carry_empty_rows : ใบที่ประเภทการบรรทุกว่างแต่เส้นทางมีราคาแล้ว = เที่ยวที่หลุดจากรายงาน
                        นับเป็นปัญหาของวันนั้นด้วย ไม่งั้นจะอนุมัติไปทั้งที่เที่ยวไม่ครบ
+    self_pickup_rows : ใบ "รับเอง" ที่มีทีม เส้นทางมีราคาแล้ว (ดู EXPORT_DOC_SELF_PICKUP)
+                       เตือนอย่างเดียว ไม่เปลี่ยนสถานะ · ติดไปกับวันที่มีเที่ยวในรายงานอยู่แล้วเท่านั้น
+                       (วันที่มีแต่ใบรับเอง ไม่เปิดช่องใหม่ ไม่งั้นช่องนั้นจะกลายเป็น "มีปัญหา")
     คืน list ของ dict เรียงวันที่ล่าสุดก่อน แล้วตามชื่อต้นทาง
     """
     groups = OrderedDict()
@@ -15526,7 +15564,7 @@ def _exportDocumentDayApprovals(trip_rows, carry_empty_rows=()):
         if g is None:
             g = groups[key] = {'date': r['date'], 'origin_id': r.get('origin_map_id'),
                                'origin': r.get('origin') or '-', 'rows': [], 'carry_empty': 0,
-                               'carry_rows': []}
+                               'carry_rows': [], 'self_pickup_rows': []}
         return g
 
     for r in trip_rows:
@@ -15537,6 +15575,10 @@ def _exportDocumentDayApprovals(trip_rows, carry_empty_rows=()):
             g = group_of(r)
             g['carry_empty'] += 1
             g['carry_rows'].append(r)
+    for r in self_pickup_rows:
+        g = groups.get((r.get('date'), r.get('origin_map_id')))
+        if g is not None:
+            g['self_pickup_rows'].append(r)
 
     keys = [k for k in groups if k[1] is not None]
     approvals = {}
@@ -15584,6 +15626,10 @@ def _exportDocumentDayApprovals(trip_rows, carry_empty_rows=()):
             'carry_empty': g['carry_empty'],
             # ใบที่หลุดจากรายงานเพราะประเภทการบรรทุกว่าง โชว์ในหน้าดูรายวันเลย ไม่ต้องข้ามไปหน้า export
             'carry_list': sorted(g['carry_rows'], key=lambda r: (str(r.get('doc_id') or ''), r['weight_id'])),
+            # ใบ "รับเอง" ที่มีทีม : เตือนอย่างเดียว ไม่มีผลกับ status
+            'self_pickup': len(g['self_pickup_rows']),
+            'self_pickup_list': sorted(g['self_pickup_rows'],
+                                       key=lambda r: (str(r.get('doc_id') or ''), r['weight_id'])),
             'fingerprint': fingerprint,
             'approval': approval,
             'status': status,
@@ -15631,7 +15677,8 @@ def _exportDocumentApprovalMonth(request, selected_month):
     _rate_rows, weight_carried_by_key, _stats = _exportDocumentRatePlan(rows, filters['selected_month'])
     _exportDocumentAssignWeightCarried(rows, weight_carried_by_key)
     carry_rows = _exportDocumentRows(filters['carry_empty_qs'], own_port_bws, own_port_customers)
-    return _exportDocumentDayApprovals(rows, carry_rows), filters, month_list
+    self_pickup_rows = _exportDocumentRows(filters['self_pickup_qs'], own_port_bws, own_port_customers)
+    return _exportDocumentDayApprovals(rows, carry_rows, self_pickup_rows), filters, month_list
 
 
 def _userHasCompanyTab(user, company_code):
@@ -15686,9 +15733,12 @@ def _exportDocumentApprovalItem(request, day, origin_id):
                   if r.get('origin_map_id') == origin_id]
     if not rows and not carry_rows:
         return None
+    self_pickup_rows = [r for r in _exportDocumentRows(filters['self_pickup_qs'].filter(date=day),
+                                                       own_port_bws, own_port_customers)
+                        if r.get('origin_map_id') == origin_id]
     _rate_rows, weight_carried_by_key, _stats = _exportDocumentRatePlan(rows, month)
     _exportDocumentAssignWeightCarried(rows, weight_carried_by_key)
-    return _exportDocumentDayApprovals(rows, carry_rows)[0]
+    return _exportDocumentDayApprovals(rows, carry_rows, self_pickup_rows)[0]
 
 
 @login_required(login_url='login')

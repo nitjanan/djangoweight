@@ -7,7 +7,7 @@ import django.db.models.deletion
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('weightapp', '0315_baseweightstation_depcod_sttcod'),
+        ('weightapp', '0319_baseweightstation_depcod_sttcod'),
     ]
 
     operations = [

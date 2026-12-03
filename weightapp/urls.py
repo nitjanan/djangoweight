@@ -4,6 +4,7 @@ from weightapp import views_company_map
 from weightapp import views_similar_base
 from weightapp import views_weight_mirror
 from weightapp import views_weight_range
+from weightapp import views_production_api
 from django.contrib.auth import views as auth_views
 from weightapp.views import BaseScoopView, BaseScoopViewById, CreateBaseScoop, BaseStoneTypeList, LoginApiView, SignUpApiView
 from rest_framework_simplejwt.views import(
@@ -76,6 +77,7 @@ urlpatterns = [
     path('searchNumCalQ', views.searchNumCalQ, name="searchNumCalQ"),
     path('searchDataCustomer/',views.searchDataCustomer,name="searchDataCustomer"),
     path('setDataCustomer/',views.setDataCustomer,name="setDataCustomer"),
+    path('searchDeliveryOrderForWeight/',views.searchDeliveryOrderForWeight,name="searchDeliveryOrderForWeight"),
     path('setDataSite/',views.setDataSite,name="setDataSite"),
     path('setDataCarryType/',views.setDataCarryType,name="setDataCarryType"),
     path('searchTeamFromCar/',views.searchTeamFromCar,name="searchTeamFromCar"),
@@ -311,6 +313,9 @@ urlpatterns = [
       path('weightmirror/api/list/', views_weight_mirror.weightMirrorList, name="weightMirrorList"),
       path('weightmirror/api/stations/', views_weight_mirror.weightMirrorStations, name="weightMirrorStations"),
       path('weightmirror/api/weight/', views_weight_mirror.weightMirrorWeightByIds, name="weightMirrorWeightByIds"),
+
+      # ข้อมูลปฏิบัติงานการผลิต ให้ fleet-dashboard ดึงไป ดู views_production_api.py
+      path('production/api/between/<str:start_date>/<str:end_date>/', views_production_api.productionBetween, name="productionBetweenApi"),
 
       path('api/updates/latest/', views.appReleaseLatest, name="appReleaseLatest"),
       path('api/updates/log/', views.appUpdateLog, name="appUpdateLog"),

@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
-        ('weightapp', '0316_payer_extra_no_fk_constraint'),
+        ('weightapp', '0320_payer_extra_no_fk_constraint'),
     ]
 
     operations = [

@@ -3,6 +3,7 @@ from weightapp import views
 from weightapp import views_company_map
 from weightapp import views_similar_base
 from weightapp import views_weight_mirror
+from weightapp import views_weight_range
 from django.contrib.auth import views as auth_views
 from weightapp.views import BaseScoopView, BaseScoopViewById, CreateBaseScoop, BaseStoneTypeList, LoginApiView, SignUpApiView
 from rest_framework_simplejwt.views import(
@@ -341,6 +342,12 @@ urlpatterns = [
       path('internationalFreightRate/destinations/edit/<int:id>/', views_company_map.editCompanyMap, name="editCompanyMap"),
       path('internationalFreightRate/destinations/delete/<int:id>/', views_company_map.deleteCompanyMap, name="deleteCompanyMap"),
       path('internationalFreightRate/destinations/api/customers/', views_company_map.companyMapCustomerSearch, name="companyMapCustomerSearch"),
+      # จัดการช่วงน้ำหนัก (dropdown ประเภทการแบกน้ำหนัก) ดู views_weight_range.py
+      path('internationalFreightRate/weightRanges/', views_weight_range.settingWeightRange, name="settingWeightRange"),
+      path('internationalFreightRate/weightRanges/create/', views_weight_range.createWeightRange, name="createWeightRange"),
+      path('internationalFreightRate/weightRanges/edit/<int:id>/', views_weight_range.editWeightRange, name="editWeightRange"),
+      path('internationalFreightRate/weightRanges/delete/<int:id>/', views_weight_range.deleteWeightRange, name="deleteWeightRange"),
+      path('internationalFreightRate/weightRanges/api/choices/', views_weight_range.weightRangeChoices, name="weightRangeChoices"),
       path('exportDocument/', views.viewExportDocument, name="viewExportDocument"),
       path('exportDocument/excel/', views.exportExcelExportDocument, name="exportExcelExportDocument"),
       path('exportDocument/progress/', views.exportDocumentProgress, name="exportDocumentProgress"),

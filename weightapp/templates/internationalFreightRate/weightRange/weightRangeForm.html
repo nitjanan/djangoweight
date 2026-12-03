@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% load static %}
+{% load crispy_forms_tags %}
+
+{% block content %}
+<header class="mb-3">
+  <a href="#" class="burger-btn d-block d-xl-none">
+    <i class="bi bi-justify fs-3"></i>
+  </a>
+</header>
+
+<div class="page-heading">
+  <div class="page-title">
+    <div class="row">
+      <div class="col-12 col-md-6 order-md-1 order-last">
+        <h3>{{ text_mode }}ช่วงน้ำหนัก</h3>
+      </div>
+      <div class="col-12 col-md-6 order-md-2 order-first">
+        <nav aria-label="breadcrumb" class="breadcrumb-header float-start float-lg-end">
+          <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{% url 'home' %}">Dashboard</a></li>
+            <li class="breadcrumb-item"><a href="{% url 'viewInternationalFreightRate' %}">ค่าขนส่ง ส่งออก</a></li>
+            <li class="breadcrumb-item"><a href="{% url 'settingWeightRange' %}">จัดการช่วงน้ำหนัก</a></li>
+            <li class="breadcrumb-item active" aria-current="page">{{ text_mode }}</li>
+          </ol>
+        </nav>
+      </div>
+    </div>
+  </div>
+
+  <section class="section">
+    {% for message in messages %}
+    <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-success{% endif %}" role="alert">{{ message }}</div>
+    {% endfor %}
+
+    <form method="post" novalidate>
+      {% csrf_token %}
+      <div class="card" style="max-width: 640px;">
+        <div class="card-body">
+          {% if price_count %}
+          <div class="alert alert-light-info color-info">
+            <i class="bi bi-info-circle"></i>
+            ช่วง <b>{{ row.name }}</b> มีราคาใช้อยู่ {{ price_count }} แถว จึงแก้ได้เฉพาะข้อความ
+            ถ้าต้องการช่วงน้ำหนักอื่น ให้ <a href="{% url 'createWeightRange' %}">เพิ่มช่วงใหม่</a>
+          </div>
+          {% endif %}
+          {{ form|crispy }}
+          <div class="d-flex justify-content-end gap-2">
+            <a href="{% url 'settingWeightRange' %}" class="btn btn-light-secondary">ยกเลิก</a>
+            <button type="submit" class="btn btn-primary">บันทึก</button>
+          </div>
+        </div>
+      </div>
+    </form>
+  </section>
+</div>
+
+<footer>
+  <div class="footer clearfix mb-0 text-muted">
+    <div class="float-start">
+      <p>2023 &copy; Nitjanan</p>
+    </div>
+  </div>
+</footer>
+{% endblock %}
+
+{% block script %}
+<script src="{% static 'js/components/dark.js' %}"></script>
+<script src="{% static 'extensions/perfect-scrollbar/perfect-scrollbar.min.js' %}"></script>
+<script src="{% static 'compiled/js/app.js' %}"></script>
+{% endblock %}

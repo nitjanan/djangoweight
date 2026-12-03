@@ -256,6 +256,12 @@
         <div class="card-header d-flex justify-content-between align-items-center">
           <h5 class="card-title mb-0">ทีมขนส่ง</h5>
           <div class="d-flex gap-2">
+            {% if perms.weightapp.change_carryingweightrate %}
+            <a href="{% url 'settingWeightRange' %}" target="_blank" class="btn btn-outline-primary btn-sm rounded-pill"
+               title="เปิดแท็บใหม่ ข้อมูลที่กรอกค้างไว้ในหน้านี้ไม่หาย">
+              จัดการช่วงน้ำหนัก <i class="fa-solid fa-weight-hanging"></i>
+            </a>
+            {% endif %}
             <button type="button" id="ifr_add_team" class="btn btn-primary btn-sm rounded-pill">
               เพิ่มทีม <i class="fa-solid fa-circle-plus"></i>
             </button>
@@ -347,6 +353,7 @@
 <script>
   const IFR_CSRF = "{{ csrf_token }}";
   const IFR_LIST_URL = "{% url 'viewInternationalFreightRate' %}";
+  const IFR_WEIGHT_CARRIED_URL = "{% url 'weightRangeChoices' %}";
   const IFR_TEAM_OPTIONS_URL = "{% url 'baseCarTeamOptions' %}";
   const IFR_CUSTOMER_OPTIONS_URL = "{% url 'baseCompanyCustomerMapOptions' %}";
 
@@ -364,7 +371,7 @@
   {% endif %}
 
   // [[value, label], ...] จาก CarryingweightTeam.choices
-  const WEIGHT_CARRIED_CHOICES = JSON.parse(
+  let WEIGHT_CARRIED_CHOICES = JSON.parse(
     document.getElementById('ifr_weight_carried_choices').textContent
   );
 
@@ -562,9 +569,12 @@
 
   // [น้ำหนักต่ำสุด, น้ำหนักสูงสุด] ของช่วงที่เลือก ยังไม่เลือกให้อยู่ท้ายสุดของทีม
   const BAND_RANGE = {};
-  WEIGHT_CARRIED_CHOICES.forEach(function (c) {
-    BAND_RANGE[String(c[0])] = [parseFloat(c[3]), parseFloat(c[4])];
-  });
+  function fillBandRange() {
+    WEIGHT_CARRIED_CHOICES.forEach(function (c) {
+      BAND_RANGE[String(c[0])] = [parseFloat(c[3]), parseFloat(c[4])];
+    });
+  }
+  fillBandRange();
 
   function bandSortKey(select) {
     return BAND_RANGE[select.value] || [Infinity, Infinity];
@@ -669,6 +679,28 @@
     });
     return html;
   }
+
+  // กลับมาที่แท็บนี้หลังไปเพิ่ม/แก้ช่วงน้ำหนักในอีกแท็บ : เติมตัวเลือกใหม่ให้เลย ไม่ต้องโหลดหน้า
+  // (โหลดหน้า = ที่กรอกค้างไว้หาย) ค่าที่เลือกไว้แล้วในแต่ละแถวคงเดิม
+  function refreshWeightCarried() {
+    fetch(IFR_WEIGHT_CARRIED_URL, { headers: { 'Accept': 'application/json' } })
+      .then(function (res) { if (!res.ok) throw new Error(res.status); return res.json(); })
+      .then(function (choices) {
+        if (JSON.stringify(choices) === JSON.stringify(WEIGHT_CARRIED_CHOICES)) return;
+        WEIGHT_CARRIED_CHOICES = choices;
+        fillBandRange();
+        document.querySelectorAll('.ifr-weight-carried').forEach(function (select) {
+          const picked = select.value;
+          select.innerHTML = weightCarriedOptionsHtml();
+          select.value = picked;
+          if (select.selectedIndex < 0) select.value = '';   // ช่วงที่เลือกไว้เพิ่งถูกลบ
+        });
+      })
+      .catch(function (err) { console.error(err); });
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) refreshWeightCarried();
+  });
 
   function loadDropdowns() {
     fetch(IFR_CUSTOMER_OPTIONS_URL, { headers: { 'Accept': 'application/json' } })

@@ -1,0 +1,1287 @@
+{% extends "base.html" %}
+{% load static %}
+{% load humanize %}
+
+{% block css %}
+<style>
+  .trip-scroll { overflow-x: auto; }
+  .trip-table { white-space: nowrap; font-size: .95rem; }
+  .trip-table td, .trip-table th { padding: .4rem .5rem; vertical-align: middle; }
+  .trip-num { text-align: right; }
+  .group-card { scroll-margin-top: 1rem; }
+  .group-card .card-header .form-select { max-width: 28rem; }
+  /* ตารางทีมแบบชีตสรุปหน้าเหมือง : แถบเส้นทาง (ฟ้า) -> แถบสินค้า หิน(ช่วงน้ำหนัก) (เทา) -> ทีม */
+  .group-teams { width: 100%; font-size: .95rem; border-collapse: collapse; }
+  .group-teams td, .group-teams th { padding: .3rem .6rem; }
+  .group-teams td:not(:first-child), .group-teams th:not(:first-child) { white-space: nowrap; }
+  .group-teams th { font-size: .85rem; font-weight: 600; color: #6c757d; border-bottom: 1px solid #9aa9c4; }
+  .group-route-row td { font-weight: 700; background: rgba(67, 94, 190, .22); }
+  .group-product-row td { font-weight: 600; background: rgba(127, 127, 127, .14); }
+  .group-product-row td:first-child { padding-left: 1rem; }
+  .group-team-row td { font-size: .9rem; }
+  .group-team-row td:first-child { padding-left: 2rem; }
+  .group-mark { width: 1%; }
+  /* คอลัมน์ติ๊กของแต่ละนาม (บรรทัด ③) : ติ๊ก = นามนั้นรับทั้งทีม · ไม่ติ๊ก = ระบบแบ่งตามตันให้เอง */
+  .group-pin { width: 1%; text-align: center; padding-left: .25rem !important; padding-right: .25rem !important; }
+  .group-pin .hl-tag { margin: 0; white-space: nowrap; }
+  .group-pin input { cursor: pointer; }
+  .ov-route + .ov-route { margin-top: .45rem; padding-top: .45rem; border-top: 1px dashed rgba(127, 127, 127, .3); }
+  .ov-dest { font-weight: 600; }
+  .ov-total td { background: rgba(127, 127, 127, .08); font-weight: 600; }
+  .ov-stone-btn { cursor: pointer; background: transparent; color: inherit; }
+  .ov-stone-btn:hover { border-color: #435ebe; color: #435ebe; }
+  a.ov-stone.is-taken { text-decoration: none; color: #198754; border-color: rgba(25, 135, 84, .5); }
+  .ov-stone { display: inline-block; margin: .15rem .3rem 0 0; padding: 0 .45rem; font-size: .78rem;
+              border: 1px solid rgba(127, 127, 127, .45); border-radius: 1rem; }
+  .card-result > summary { cursor: pointer; padding: .4rem .6rem; border-radius: .3rem; background: rgba(127, 127, 127, .1); }
+  .card-result > summary:hover { background: rgba(127, 127, 127, .18); }
+  .card-result .result-toggle::before { content: "· กดดูรายละเอียด"; }
+  .card-result[open] .result-toggle::before { content: "· กดพับเก็บ"; }
+  .group-tons { transition: background-color .4s; }
+  /* "ที่เหลือ" : โชว์ตันที่ได้ในช่อง (เป็น placeholder ไม่ใช่ค่าที่กรอก) ให้สีเข้มเท่าตัวเลขปกติ */
+  #group-form .rest-sum::placeholder { color: inherit; opacity: 1; }
+  .group-tons.is-auto { background-color: rgba(25, 135, 84, .35) !important; }
+  #group-form .group-pin input:checked { background-color: var(--hl); border-color: var(--hl); }
+  /* ทีมที่แบ่งหลายนาม : ช่องติ๊กเปลี่ยนเป็นช่องกรอกตันต่อนาม */
+  /* นำหน้าด้วย #group-form : ธีมมืด (app-dark.css) มีกฎ .form-control / .btn ที่แรงกว่า class เดี่ยว ๆ ของหน้านี้ */
+  #group-form .team-split, #group-form .team-rest { display: none; }
+  #group-form .team-split { width: 6.5rem; padding: .1rem .4rem; text-align: right; font-size: .85rem; border-color: var(--hl); }
+  #group-form .group-team-row.is-split .team-split { display: inline-block; }
+  #group-form .group-team-row.is-split .team-pin { display: none; }
+  #group-form .group-team-row.is-split .team-rest.is-on { display: block; margin: 0 auto; padding: 0; font-size: .75rem; text-decoration: none; }
+  #group-form .team-split.is-got::placeholder { color: inherit; opacity: 1; }
+  #group-form .team-split:focus::placeholder { opacity: 0; }
+  #group-form .split-btn { padding: 0 .25rem; font-size: .78rem; white-space: nowrap; text-decoration: none; }
+  html[data-bs-theme="dark"] #group-form .split-btn, html[data-bs-theme="dark"] #group-form .team-rest { color: #9dbcff; }
+  .split-left { color: #dc3545; font-weight: 600; font-size: .8rem; white-space: nowrap; }
+  /* ทีมที่ระบุนามเอง : แถบสีของบรรทัดนั้นทับไฮไลต์หิน */
+  .group-team-row.is-pinned td:first-child { box-shadow: inset 5px 0 0 var(--pin) !important; }
+  .group-team-row.is-pinned td { background-image: linear-gradient(var(--pin-bg), var(--pin-bg)) !important; }
+  /* หินที่เลือกในบรรทัดนาม ③ : ไฮไลต์ด้วยสีของบรรทัด (บรรทัด "ทุกหิน" ไม่ไฮไลต์) */
+  .group-teams tr[class*="hl-"] td:first-child { box-shadow: inset 5px 0 0 var(--hl); }
+  .group-teams tr[class*="hl-"] td { background-image: linear-gradient(var(--hl-bg), var(--hl-bg)); }
+  .hl-0 { --hl: #0d6efd; --hl-bg: rgba(13, 110, 253, .16); }
+  .hl-1 { --hl: #fd7e14; --hl-bg: rgba(253, 126, 20, .18); }
+  .hl-2 { --hl: #20c997; --hl-bg: rgba(32, 201, 151, .18); }
+  .hl-3 { --hl: #d63384; --hl-bg: rgba(214, 51, 132, .16); }
+  .hl-4 { --hl: #6f42c1; --hl-bg: rgba(111, 66, 193, .18); }
+  .hl-5 { --hl: #dc3545; --hl-bg: rgba(220, 53, 69, .16); }
+  .hl-6 { --hl: #a0522d; --hl-bg: rgba(160, 82, 45, .2); }
+  .hl-7 { --hl: #0aa2c0; --hl-bg: rgba(10, 162, 192, .18); }
+  .group-line-row.is-hidden { display: none; }
+  .line-remove { line-height: 1; }
+  .hl-tag { display: inline-block; padding: 0 .4rem; border-radius: .25rem; font-size: .75rem; font-weight: 700;
+            color: #fff; background: var(--hl); margin-left: .2rem; }
+  .group-line-row + .group-line-row tr:first-child td { border-top: 1px solid rgba(127, 127, 127, .25); padding-top: .6rem; }
+  .group-line-stones td { padding-top: 0; }
+  /* หินของบรรทัดนาม : ตาราง ชื่อหิน | ช่องตัน | ปุ่มที่เหลือ ตรงแนวกันทุกแถว (จอกว้าง = 2 คอลัมน์) */
+  .stone-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(25rem, 100%), 1fr)); gap: .35rem 1.5rem; }
+  .stone-chip { flex: 0 0 14.5rem; max-width: 100%; margin: 0; cursor: pointer; }
+  .stone-chip input { display: none; }
+  .stone-chip span { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .2rem .7rem; border: 1px solid rgba(127, 127, 127, .45); border-radius: 1rem; font-size: .85rem; }
+  .stone-chip small { opacity: .75; white-space: nowrap; }
+  .stone-item { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; min-height: 2rem; }
+  .stone-slot { display: none; flex: 1 1 10rem; flex-wrap: wrap; align-items: center; gap: .3rem; }
+  .stone-slot.is-on { display: flex; }
+  .group-line .stone-slot .stone-tons { width: 6rem; min-width: 0; text-align: right; }
+  .stone-slot .stone-got { white-space: nowrap; }
+  .stone-chip input:checked + span { background: var(--hl); border-color: var(--hl); color: #fff; }
+  .line-dot { display: inline-block; width: .8rem; height: .8rem; border-radius: 50%; background: var(--hl); }
+  .group-team-row.is-taken td:nth-child(2) { text-decoration: line-through; }
+  .group-used td { border-top: 1px solid #9aa9c4; font-weight: 700; color: #198754; padding-top: .4rem; }
+  .group-line select, .group-line input { min-width: 9rem; }
+  #group-form .group-tons { width: 8rem; text-align: right; }
+  .group-add { border: 2px dashed #9aa9c4; background: transparent; }
+  .payer-ok { color: #198754; font-weight: 600; }
+  .payer-short { color: #b58100; font-weight: 600; }
+  .payer-over { color: #dc3545; font-weight: 600; }
+  .piece-split td { background: #fff8e1; }
+</style>
+{% endblock %}
+
+{% block content %}
+<header class="mb-3">
+  <a href="#" class="burger-btn d-block d-xl-none">
+    <i class="bi bi-justify fs-3"></i>
+  </a>
+</header>
+
+<div class="page-heading">
+  <div class="page-title">
+    <div class="row">
+      <div class="col-12 col-md-6 order-md-1 order-last">
+        <h3>แบ่งนามที่จ่าย</h3>
+        <p class="text-subtitle text-muted mb-0">
+          กด "แบ่งเส้นนี้" ในตารางเส้นทาง (1 เส้นทาง = 1 การ์ด) → ใส่นามกับตันของเส้นนั้น ระบบแบ่งทีมเครดิตน้อยก่อนให้เอง · หรือติ๊กทีมให้นามเอง
+        </p>
+      </div>
+      <div class="col-12 col-md-6 order-md-2 order-first">
+        <nav aria-label="breadcrumb" class="breadcrumb-header float-start float-lg-end">
+          <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{% url 'home' %}">Dashboard</a></li>
+            <li class="breadcrumb-item"><a href="{% url 'viewExportDocument' %}?month={{ selected_month }}">Export เอกสาร</a></li>
+            <li class="breadcrumb-item active" aria-current="page">แบ่งนามที่จ่าย</li>
+          </ol>
+        </nav>
+      </div>
+    </div>
+  </div>
+
+  <section class="section">
+    <div class="card">
+      <div class="card-body">
+        <form method="get" class="row gx-3 gy-2 align-items-end">
+          <div class="form-group col-md-3 mb-0">
+            <label for="month">ประจำเดือน</label>
+            <select class="form-select" id="month" name="month">
+              {% for m in month_list %}
+                <option value="{{ m }}" {% if m == selected_month %}selected{% endif %}>{{ m }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group col-md-3 mb-0">
+            <label for="basis">นับตันด้วย</label>
+            <select class="form-select" id="basis" name="basis">
+              {% for value, label in bases %}
+                <option value="{{ value }}" {% if value == basis %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group col-md-6 mb-0 d-flex flex-wrap gap-2">
+            <button type="submit" class="btn btn-primary">
+              <i class="fa-solid fa-magnifying-glass"></i> ดูข้อมูล
+            </button>
+            <a class="btn btn-link ms-md-auto" href="{% url 'viewExportDocumentPayerOld' %}?month={{ selected_month }}">หน้าแบบเดิม</a>
+            <a class="btn btn-outline-secondary" href="{% url 'viewExportDocument' %}?month={{ selected_month }}">
+              <i class="fa-solid fa-arrow-left"></i> กลับหน้า Export เอกสาร
+            </a>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    {% if not tab_sees_all %}
+    <div class="alert alert-warning">
+      การแบ่งนามใช้ยอดของทุกเหมือง ทุกท่า ของทั้งเดือน จึงต้องทำจากแท็บ <strong>ร้อยเกาะ</strong> หรือ <strong>บริษัททั้งหมด</strong>
+      (แท็บอื่นเห็นเที่ยวไม่ครบ)
+    </div>
+    {% elif plan %}
+
+    {% if not_approved %}
+    <div class="alert alert-light-warning">
+      หน้าเหมืองยังไม่อนุมัติ <strong>{{ not_approved }}</strong> ช่อง (วัน × ต้นทาง) ของเดือนนี้ ยอดตันอาจยังเปลี่ยนได้
+      (<a href="{% url 'viewExportDocumentApproval' %}?month={{ selected_month }}">ดูหน้าตรวจและอนุมัติ</a>)
+    </div>
+    {% endif %}
+
+    <form method="post" id="group-form">
+      {% csrf_token %}
+      <input type="hidden" name="month" value="{{ selected_month }}">
+      <input type="hidden" name="basis" value="{{ basis }}">
+      <input type="hidden" name="cards" value="{{ plan.cards|length }}">
+      {% if saved_cards %}
+      <div class="alert alert-light-primary py-2 small">
+        <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+        โหลดการ์ดที่บันทึกไว้ของเดือนนี้ · บันทึกล่าสุด {{ saved_cards.updated_at|date:"j/n/Y H:i" }}
+        {% if saved_cards.updated_by %}โดย {{ saved_cards.updated_by.get_full_name|default:saved_cards.updated_by.username }}{% endif %}
+        · แก้แล้วกดบันทึกอีกครั้งเพื่อเก็บทับ
+      </div>
+      {% endif %}
+
+      {# ภาพรวม : ต้นทางไหนแบ่งไปแล้วเท่าไร เหลือเท่าไร #}
+      <div class="card">
+        <div class="card-header">
+          <h5 class="card-title mb-0">ต้นทางของเดือนนี้ ({% for value, label in bases %}{% if value == basis %}{{ label }}{% endif %}{% endfor %})</h5>
+          <div class="stale-note small text-muted d-none">มีการ์ดที่แก้แล้วยังไม่ได้บันทึก · ตัวเลขในตารางนี้จะอัปเดตหลังกดบันทึก</div>
+        </div>
+        <div class="card-body trip-scroll">
+          <table class="table table-sm table-bordered trip-table mb-0">
+            <thead>
+              <tr>
+                <th>ต้นทาง</th>
+                <th>เส้นทาง (ปลายทาง · หิน)</th>
+                <th class="trip-num">เที่ยว</th>
+                <th class="trip-num">ตันทั้งหมด</th>
+                <th class="trip-num">แบ่งนามแล้ว</th>
+                <th class="trip-num">ยังไม่ได้แบ่ง</th>
+                <th></th>
+              </tr>
+            </thead>
+            {% for o in plan.overview %}
+            <tbody class="ov-origin">
+              {% for r in o.routes %}
+              <tr>
+                {% if forloop.first %}
+                <td rowspan="{% if o.routes|length > 1 %}{{ o.routes|length|add:1 }}{% else %}1{% endif %}" class="fw-semibold">{{ o.name|default:"-" }}</td>
+                {% endif %}
+                <td style="white-space: normal">
+                  <div class="ov-dest">{{ r.destination }}</div>
+                  {% for st in r.stone_items %}
+                    {% if st.card %}
+                    <a href="#card-{{ st.card }}" class="ov-stone is-taken" title="อยู่การ์ด {{ st.card }}">{{ st.label }} · การ์ด {{ st.card }}</a>
+                    {% else %}
+                    <button type="submit" name="action" value="{{ st.add }}" class="ov-stone ov-stone-btn" formaction="#card-last"
+                            title="เพิ่มการ์ดแบ่งนามเฉพาะหินนี้ของเส้นนี้">+ {{ st.label }}</button>
+                    {% endif %}
+                  {% endfor %}
+                </td>
+                <td class="trip-num">{{ r.trips|intcomma }}</td>
+                <td class="trip-num">{{ r.tons|floatformat:3|intcomma }}</td>
+                <td class="trip-num">{{ r.in_cards|floatformat:3|intcomma }}</td>
+                <td class="trip-num {% if r.left >= 0.001 %}payer-short{% else %}payer-ok{% endif %}">{{ r.left|floatformat:3|intcomma }}</td>
+                <td style="white-space: nowrap">
+                  {% if r.cards %}
+                  {% for n in r.cards %}<a href="#card-{{ n }}" class="btn btn-sm btn-outline-secondary me-1">การ์ด {{ n }}</a>{% endfor %}
+                  {% else %}
+                  <button type="submit" name="action" value="{{ r.add }}" class="btn btn-sm btn-outline-primary" formaction="#card-last">
+                    <i class="fa-solid fa-plus" aria-hidden="true"></i> แบ่งเส้นนี้
+                  </button>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+              {% if o.routes|length > 1 %}
+              <tr class="ov-total">
+                <td class="text-end text-muted">รวมต้นทางนี้</td>
+                <td class="trip-num">{{ o.trips|intcomma }}</td>
+                <td class="trip-num">{{ o.tons|floatformat:3|intcomma }}</td>
+                <td class="trip-num">{{ o.in_cards|floatformat:3|intcomma }}</td>
+                <td class="trip-num {% if o.left >= 0.001 %}payer-short{% else %}payer-ok{% endif %}">{{ o.left|floatformat:3|intcomma }}</td>
+                <td></td>
+              </tr>
+              {% endif %}
+            </tbody>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {% if plan.errors %}
+      <div class="alert alert-light-danger color-danger">
+        {% for e in plan.errors %}<div>{{ e }}</div>{% endfor %}
+      </div>
+      {% endif %}
+
+      {% if plan.payers %}
+      <div class="card" id="summary">
+        <div class="card-header">
+          <h5 class="card-title mb-0">สรุปต่อนาม × เครดิต (ยังไม่บันทึกจนกว่าจะกดบันทึก)</h5>
+          <div class="stale-note small text-muted d-none">มีการ์ดที่แก้แล้วยังไม่ได้บันทึก · ตัวเลขในตารางนี้จะอัปเดตหลังกดบันทึก</div>
+        </div>
+        <div class="card-body trip-scroll">
+          <table class="table table-sm table-bordered trip-table mb-0">
+            <thead>
+              <tr>
+                <th>นาม</th>
+                <th>เครดิต</th>
+                <th class="trip-num">เที่ยว (ประมาณ)</th>
+                <th class="trip-num">ตันที่นับ</th>
+                <th class="trip-num">นน.จ่ายค่าบรรทุก</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for p in plan.payers %}
+                {% for c in p.credits %}
+                <tr>
+                  {% if forloop.first %}<td rowspan="{{ p.credits|length|add:1 }}"><strong>{{ p.name }}</strong></td>{% endif %}
+                  <td>{{ c.label }}</td>
+                  <td class="trip-num">{{ c.trips|intcomma }}</td>
+                  <td class="trip-num">{{ c.tons|floatformat:3|intcomma }}</td>
+                  <td class="trip-num">{{ c.pay|floatformat:3|intcomma }}</td>
+                </tr>
+                {% endfor %}
+                <tr class="table-light">
+                  <td><strong>รวม</strong></td>
+                  <td></td>
+                  <td class="trip-num"><strong>{{ p.tons|floatformat:3|intcomma }}</strong></td>
+                  <td class="trip-num"><strong>{{ p.pay|floatformat:3|intcomma }}</strong></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+
+      {% for card in plan.cards %}
+      <div class="card group-card" id="card-{{ card.number }}" {% if forloop.last %}data-last="1"{% endif %}>
+        <div class="card-header">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <h5 class="card-title mb-0 me-2">การ์ด {{ card.number }}</h5>
+            <select class="form-select card-origin" name="card-{{ card.index }}-origin" data-card="{{ card.number }}">
+              <option value="">— ① เลือกต้นทาง —</option>
+              {% for name in origin_names %}
+              <option value="{{ name }}" {% if name == card.origin %}selected{% endif %}>{{ name|default:"-" }}</option>
+              {% endfor %}
+            </select>
+            <input type="hidden" name="card-{{ card.index }}-prev" value="{{ card.origin }}">
+            {% if card.origin %}
+            <span class="text-muted">→</span>
+            <select class="form-select card-origin card-dest" name="card-{{ card.index }}-dest" data-card="{{ card.number }}"
+                    title="เส้นทางที่จะแบ่งนามในการ์ดนี้">
+              {% for d in card.dests %}
+              <option value="{{ d }}" {% if d == card.dest %}selected{% endif %}>{{ d|default:"-" }}</option>
+              {% endfor %}
+              <option value="" {% if not card.dest %}selected{% endif %}>ทุกเส้นทางของต้นทางนี้ (แบ่งรวม)</option>
+            </select>
+            <select class="form-select card-origin card-stone" name="card-{{ card.index }}-stone" data-card="{{ card.number }}"
+                    title="กรองหิน : การ์ดนี้แบ่งเฉพาะหินที่เลือก">
+              <option value="" {% if not card.stone %}selected{% endif %}>ทุกหิน</option>
+              {% for st in card.stone_options %}
+              <option value="{{ st }}" {% if st == card.stone %}selected{% endif %}>{{ st|default:"ไม่ระบุหิน" }}</option>
+              {% endfor %}
+            </select>
+            {% endif %}
+            <input type="hidden" name="card-{{ card.index }}-prevdest" value="{{ card.dest }}">
+            <input type="hidden" name="card-{{ card.index }}-prevstone" value="{{ card.stone }}">
+            {# ทีมที่แบ่งหลายนาม : JSON {ทีม: {บรรทัดนาม: ตัน}} ช่องเดียวต่อการ์ด (ช่องกรอกในตารางไม่มี name) #}
+            <input type="hidden" class="card-splits" name="splits-{{ card.index }}" value="{{ card.splits_json }}">
+            <button type="submit" name="action" value="remove-{{ card.index }}" class="btn btn-sm btn-outline-danger ms-auto"
+                    onclick="return confirm('ลบการ์ดนี้ ?');">
+              <i class="fa-solid fa-trash"></i> ลบการ์ด
+            </button>
+          </div>
+
+          {% if card.origin %}
+          <table class="group-teams mt-3" data-card="{{ card.number }}">
+            <thead>
+              <tr>
+                <th>② เส้นทาง / สินค้า / ทีมที่วิ่ง <span class="small fw-normal">(ติ๊กช่องสีด้านขวา = ให้นามนั้นรับทั้งทีม · กด "แบ่ง" หลังชื่อทีม = ทีมเดียวแบ่งหลายนาม)</span></th>
+                <th>เครดิต</th>
+                <th class="trip-num">เที่ยว</th>
+                <th class="trip-num">ตัน</th>
+                {% for line in card.lines %}
+                <th class="group-pin hl-{{ forloop.counter0 }}" data-pin-line="{{ forloop.counter0 }}"
+                    title="ติ๊ก = นามนี้รับทั้งทีม · ไม่ติ๊ก = ระบบแบ่งตามตันให้"><span class="hl-tag pin-name">{{ forloop.counter }}.</span></th>
+                {% endfor %}
+                <th class="group-mark"></th>
+              </tr>
+            </thead>
+            {% for route in card.routes %}
+            <tbody class="group-route">
+              <tr class="group-route-row">
+                <td>{{ route.label }}</td>
+                <td></td>
+                <td class="trip-num">{{ route.trips|intcomma }}</td>
+                <td class="trip-num">{{ route.tons|floatformat:3|intcomma }}</td>
+                {% for line in card.lines %}<td class="group-pin" data-pin-line="{{ forloop.counter0 }}"></td>{% endfor %}
+                <td class="group-mark"></td>
+              </tr>
+              {% for product in route.products %}
+              <tr class="group-product-row" data-stone="{{ product.stone }}">
+                <td>{{ product.label }}</td>
+                <td></td>
+                <td class="trip-num">{{ product.trips|intcomma }}</td>
+                <td class="trip-num">{{ product.tons|floatformat:3|intcomma }}</td>
+                {% for line in card.lines %}
+                <td class="group-pin hl-{{ forloop.counter0 }}" data-pin-line="{{ forloop.counter0 }}">
+                  <input type="checkbox" class="form-check-input product-pin" value="{{ forloop.counter0 }}" title="ทุกทีมของสินค้านี้ให้นามนี้รับ">
+                </td>
+                {% endfor %}
+                <td class="group-mark"></td>
+              </tr>
+                {% for t in product.teams %}
+                <tr class="group-team-row" data-team="{{ t.index }}"
+                    data-stone="{{ product.stone }}" data-credit="{% if t.credit is not None %}{{ t.credit }}{% endif %}">
+                  <td>
+                    {{ t.team }}
+                    <button type="button" class="btn btn-sm btn-link split-btn"
+                            title="ทีมนี้แบ่งให้หลายนาม กรอกตันของแต่ละนามเอง">แบ่ง</button>
+                  </td>
+                  <td>{{ t.credit_label }}</td>
+                  <td class="trip-num">{{ t.trips|intcomma }}</td>
+                  <td class="trip-num">{{ t.tons|floatformat:3|intcomma }}</td>
+                  {% for line in card.lines %}
+                  <td class="group-pin hl-{{ forloop.counter0 }}" data-pin-line="{{ forloop.counter0 }}">
+                    <input type="checkbox" class="form-check-input team-pin" name="pin-{{ card.index }}-{{ t.index }}"
+                           value="{{ forloop.counter0 }}" {% if t.pin == forloop.counter0 %}checked{% endif %}>
+                  </td>
+                  {% endfor %}
+                  <td class="group-mark"></td>
+                </tr>
+                {% endfor %}
+              {% endfor %}
+            </tbody>
+            {% endfor %}
+            <tbody>
+              <tr class="group-used">
+                <td>รวมต้นทางนี้</td>
+                <td></td>
+                <td class="trip-num">{{ card.used_trips|intcomma }}</td>
+                <td class="trip-num">{{ card.used_tons|floatformat:3|intcomma }}</td>
+                {% for line in card.lines %}<td class="group-pin" data-pin-line="{{ forloop.counter0 }}"></td>{% endfor %}
+                <td></td>
+              </tr>
+            </tbody>
+          </table>
+          {% endif %}
+        </div>
+
+        {% if card.origin %}
+        <div class="card-body">
+          <h6 class="mt-3 mb-1">③ นามที่รับผิดชอบ</h6>
+          <p class="small text-muted mb-2">
+            กรอกตัน = ระบบติ๊กทีมทั้งทีมให้ใกล้ยอดนั้นที่สุด (เครดิตน้อยก่อน) · กด "ที่เหลือ" = นามนั้นรับทีมที่ยังไม่มีนามทั้งหมด
+            · ติ๊กหินแล้วกรอกตันแยกรายหินได้ (ช่องตันรวมจะรวมให้เอง)
+            · แก้ได้ที่ช่องสีในตารางทีมด้านบน (ติ๊กที่แถวสินค้า = ทุกทีมของสินค้านั้น) ช่องตันเปลี่ยนตามที่ติ๊ก
+          </p>
+          <table class="table table-sm table-borderless mb-2 group-line">
+            {% for line in card.lines %}
+            {% with n=forloop.counter0 %}
+            <tbody class="group-line-row hl-{{ n }}" data-line="{{ n }}">
+              <tr>
+                <td style="width:3rem; white-space:nowrap"><span class="line-dot"></span> {{ forloop.counter }}.</td>
+                <td>
+                  <select class="form-select form-select-sm" name="payer-{{ card.index }}-{{ n }}">
+                    <option value="">— ไม่ใช้ —</option>
+                    {% for c in companies %}
+                    <option value="{{ c.id }}" {% if line.raw_payer == c.id|stringformat:"d" %}selected{% endif %}>{{ c.name }}</option>
+                    {% endfor %}
+                  </select>
+                </td>
+                <td>
+                  {# แบบของบรรทัด : JS ตั้งให้เอง กรอกตัน = ตามตัน · กดปุ่ม "ที่เหลือ" = ที่เหลือ #}
+                  <input type="hidden" name="kind-{{ card.index }}-{{ n }}" value="{{ line.kind }}">
+                  <input type="hidden" name="stons-{{ card.index }}-{{ n }}" value="{{ line.stone_tons_json }}">
+                  <div class="d-flex gap-1">
+                    <input type="text" inputmode="decimal" class="form-control form-control-sm group-tons"
+                           name="tons-{{ card.index }}-{{ n }}" value="{{ line.raw_tons }}" placeholder="กรอกตัน"
+                           title="กรอกตัน = ระบบติ๊กทีมให้ใกล้ยอดนี้ที่สุด">
+                    <button type="button" class="btn btn-sm btn-outline-primary text-nowrap rest-btn line-rest"
+                            title="รับทุกทีมที่ยังไม่มีนาม">ที่เหลือ</button>
+                  </div>
+                </td>
+                <td class="line-note small text-muted" style="white-space:nowrap"></td>
+                <td style="width:1%">
+                  <button type="button" class="btn btn-sm btn-outline-danger line-remove" title="ลบนามนี้">
+                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                  </button>
+                </td>
+              </tr>
+              <tr class="group-line-stones">
+                <td></td>
+                <td colspan="4">
+                  <div class="small text-muted mb-1">หิน (ตันทั้งหมด) <span class="stone-all-note">· ไม่ติ๊กหินเลย = ทุกหิน</span></div>
+                  <div class="stone-grid">
+                  {% for s in card.stones %}
+                  <span class="stone-item">
+                  <label class="stone-chip">
+                    <input type="checkbox" name="stone-{{ card.index }}-{{ n }}" value="{{ s.name }}"
+                           {% if s.name in line.stones %}checked{% endif %}>
+                    <span>{{ s.label }} <small>{{ s.total|floatformat:3|intcomma }}</small></span>
+                  </label>
+                  {# ตันของหินนี้ (โชว์เมื่อติ๊กหิน) : กรอกเลข = ระบบติ๊กทีมของหินนี้ให้ · กด "ที่เหลือ" = รับที่เหลือของหินนี้ #}
+                  <span class="stone-slot" data-stone="{{ s.name }}">
+                    <input type="text" inputmode="decimal" class="form-control form-control-sm stone-tons"
+                           placeholder="กรอกตัน" title="ตันของ {{ s.label }} ที่นามนี้รับ">
+                    <button type="button" class="btn btn-sm btn-outline-primary text-nowrap rest-btn"
+                            title="รับทุกทีมของหินนี้ที่ยังไม่มีนาม">ที่เหลือ</button>
+                    <small class="stone-got text-muted"></small>
+                  </span>
+                  </span>
+                  {% endfor %}
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+            {% endwith %}
+            {% endfor %}
+          </table>
+          <button type="button" class="btn btn-sm btn-outline-primary line-add">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> เพิ่มนาม
+          </button>
+
+          {% if card.pieces %}
+          <div class="card-stale small text-muted mt-3 d-none">แก้การ์ดนี้แล้ว · ผลการแบ่งจะแสดงใหม่หลังกดบันทึก</div>
+          <details class="card-result mt-3">
+          <summary>
+            <span class="fw-semibold">ผลการแบ่ง</span> ({{ card.pieces|length }} แถว) ·
+            {% if card.unassigned >= 0.001 %}
+              <span class="payer-short">ยังไม่มีนามรับ {{ card.unassigned|floatformat:3|intcomma }} ตัน (ค้าง)</span>
+            {% else %}
+              <span class="payer-ok">แจกครบทุกทีม</span>
+            {% endif %}
+            {% if card.short >= 0.001 %}
+              · <span class="payer-over">ตันที่กรอกเกินยอดที่มี {{ card.short|floatformat:3|intcomma }} ตัน</span>
+            {% endif %}
+            <span class="small text-muted result-toggle"></span>
+          </summary>
+          <div class="trip-scroll mt-2">
+            <table class="table table-sm table-bordered trip-table mb-0">
+              <thead>
+                <tr>
+                  <th>ปลายทาง</th>
+                  <th>สินค้า</th>
+                  <th>ทีม</th>
+                  <th>เครดิต</th>
+                  <th class="trip-num">เที่ยว</th>
+                  <th class="trip-num">ตันที่นับ</th>
+                  <th>นามที่ได้</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for piece in card.pieces %}
+                <tr {% if not piece.whole %}class="piece-split"{% endif %}>
+                  <td>{{ piece.row.destination|default:"-" }}</td>
+                  <td>{{ piece.row.product_label }}</td>
+                  <td>{{ piece.row.team }}</td>
+                  <td>{{ piece.row.credit_label }}</td>
+                  <td class="trip-num">{{ piece.row.trips|intcomma }}</td>
+                  <td class="trip-num">{{ piece.row.basis_tons|floatformat:3|intcomma }}</td>
+                  <td>
+                    {% if piece.whole %}
+                      {{ piece.parts.0.name }} (ทั้งแถว)
+                    {% else %}
+                      {% for part in piece.parts %}{{ part.name }} {{ part.tons|floatformat:3|intcomma }}{% if not forloop.last %} / {% endif %}{% endfor %}
+                      <span class="text-muted">· ตัดแบ่ง</span>
+                    {% endif %}
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          </details>
+          {% endif %}
+        </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+
+      <div class="card group-add">
+        <div class="card-body d-flex flex-wrap gap-2">
+          <button type="submit" name="action" value="add" class="btn btn-primary" formaction="#card-last">
+            <i class="fa-solid fa-plus"></i> เพิ่มการ์ด
+          </button>
+          {% if plan.cards %}
+          <button type="submit" name="action" value="save" class="btn btn-success ms-md-auto" formaction="#export"
+                  onclick="return confirm('บันทึกทับการแบ่งนามของเดือน {{ selected_month|escapejs }} ทั้งหมด (เป้า + นามของแถวทีม) ?');">
+            <i class="fa-solid fa-floppy-disk"></i> บันทึก
+          </button>
+          {% endif %}
+        </div>
+      </div>
+    </form>
+
+    {% if export_plan %}
+    <div id="export"></div>
+    {% if messages %}
+      {% for message in messages %}
+      <div class="alert {% if message.tags == 'error' %}alert-light-danger color-danger{% else %}alert-light-success color-success{% endif %}">
+        {{ message }}
+      </div>
+      {% endfor %}
+    {% endif %}
+
+    <p class="small text-muted mb-1">ปุ่มด้านล่างออกไฟล์ตามที่<strong>บันทึกไว้ล่าสุด</strong> · แก้การ์ดแล้วต้องกดบันทึกก่อน ไฟล์ถึงจะเปลี่ยน</p>
+    {% include "exportDocument/_payerExportButtons.html" with plan=export_plan %}
+    {% endif %}
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
+
+{% block script %}
+{# ปุ่มสลับธีม (dark.js) + เมนู sidebar (app.js) : base.html ไม่โหลดให้ ทุกหน้าต้องโหลดเอง #}
+<script src="{% static 'js/components/dark.js' %}"></script>
+<script src="{% static 'extensions/perfect-scrollbar/perfect-scrollbar.min.js' %}"></script>
+<script src="{% static 'compiled/js/app.js' %}"></script>
+{% include "exportDocument/_pageLoading.html" %}
+<script>
+  (function () {
+    var form = document.getElementById('group-form');
+    if (!form) { return; }
+
+    // หลังกด + เพิ่มการ์ด เลื่อนไปการ์ดใบล่าสุด
+    if (location.hash === '#card-last') {
+      var last = form.querySelector('.group-card[data-last]');
+      if (last) { last.scrollIntoView(); }
+    }
+
+    // Enter ในช่องกรอก : เบราว์เซอร์จะกดปุ่มส่งตัวแรกของฟอร์มให้เอง (= "+ หิน" / "แบ่งเส้นนี้" การ์ดงอกใหม่)
+    // ให้ Enter = กรอกเสร็จแทน (blur -> change -> ติ๊กทีมตามตัน) ไม่ส่งฟอร์ม
+    form.addEventListener('keydown', function (event) {
+      if (event.key !== 'Enter' || event.target.tagName !== 'INPUT') { return; }
+      event.preventDefault();
+      event.target.blur();
+    });
+
+    // ผลการแบ่ง / ยอดในตารางสรุป คิดจาก server ตอนโหลดหน้า : แก้การ์ดแล้วเป็นเลขเก่า ต้องไม่โชว์ขัดกับที่กรอก
+    function markStale(target) {
+      var card = target.closest('.group-card');
+      if (!card || target.classList.contains('card-origin')) { return; }
+      var result = card.querySelector('.card-result');
+      if (result) {
+        result.classList.add('d-none');
+        card.querySelector('.card-stale').classList.remove('d-none');
+      }
+      form.querySelectorAll('.stale-note').forEach(function (note) { note.classList.remove('d-none'); });
+    }
+    form.addEventListener('change', function (event) { markStale(event.target); });
+    form.addEventListener('click', function (event) {
+      if (event.target.closest('.line-remove, .rest-btn, .split-btn')) { markStale(event.target); }
+    });
+
+    // เลือกต้นทางแล้วส่งฟอร์มทันที ให้ระบบโชว์ปลายทาง หิน ทีม ของต้นทางนั้น
+    form.querySelectorAll('.card-origin').forEach(function (select) {
+      select.addEventListener('change', function () {
+        var input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = 'action';
+        input.value = 'refresh';
+        form.appendChild(input);
+        form.action = '#card-' + select.dataset.card;
+        if (window.pageLoading) { window.pageLoading.show('กำลังโหลดเส้นทาง...', 'ดึงปลายทาง หิน และทีมของต้นทางนี้'); }
+        form.submit();
+      });
+    });
+
+    // highlight the stone chosen in each payer line (line colour), tag rows with the line number
+    form.querySelectorAll('.group-card').forEach(function (card) {
+      var table = card.querySelector('table.group-teams');
+      if (!table) { return; }
+      var lineRows = card.querySelectorAll('.group-line-row');
+      function paintStones() {
+        var marks = {};
+        lineRows.forEach(function (row) {
+          var payer = row.querySelector('select[name^="payer-"]');
+          var stones = row.querySelectorAll('input[name^="stone-"]:checked');
+          var note = row.querySelector('.stone-all-note');
+          if (note) { note.style.display = stones.length ? 'none' : ''; }
+          if (!payer.value) { return; }
+          stones.forEach(function (stone) {
+            (marks[stone.value] = marks[stone.value] || []).push({
+              line: row.dataset.line, name: payer.options[payer.selectedIndex].text.trim()
+            });
+          });
+        });
+        table.querySelectorAll('tr[data-stone]').forEach(function (tr) {
+          for (var i = 0; i < 8; i++) { tr.classList.remove('hl-' + i); }
+          var m = marks[tr.dataset.stone];
+          var cell = tr.querySelector('.group-mark');
+          cell.innerHTML = '';
+          if (!m) { return; }
+          tr.classList.add('hl-' + m[0].line);
+          if (tr.classList.contains('group-product-row')) {
+            m.forEach(function (x) {
+              var tag = document.createElement('span');
+              tag.className = 'hl-tag hl-' + x.line;
+              tag.textContent = (Number(x.line) + 1) + '. ' + x.name;
+              cell.appendChild(tag);
+            });
+          }
+        });
+      }
+      // คอลัมน์ติ๊กนาม : 1 คอลัมน์ต่อบรรทัด ③ ที่เลือกนามแล้ว · ติ๊กได้ 1 นามต่อทีม · ซ่อนช่องของนามที่ไม่รับหินของแถวนั้น
+      var colours = ['#0d6efd', '#fd7e14', '#20c997', '#d63384', '#6f42c1', '#dc3545', '#a0522d', '#0aa2c0'];
+      var lines = [];
+      function kindOf(row) { return row.querySelector('input[name^="kind-"]'); }
+      function tonsOf(row) { return row.querySelector('input[name^="tons-"]'); }
+      function stonsOf(row) { return row.querySelector('input[name^="stons-"]'); }
+      function num(v) { return parseFloat(String(v == null ? '' : v).replace(/,/g, '')); }
+      function tickedStones(row) {
+        return Array.prototype.map.call(row.querySelectorAll('input[name^="stone-"]:checked'), function (x) { return x.value; });
+      }
+      // ตันรายหินของบรรทัด เก็บใน hidden stons-<การ์ด>-<บรรทัด> เป็น JSON {หิน: ตัน | 'rest'}
+      // (เฉพาะหินที่ติ๊ก และกรอกเลขหรือกด "ที่เหลือ" แล้ว · ไม่มีในนี้ = ยังไม่ได้เลือก ไม่รับอะไร)
+      var REST = 'rest';
+      function setPressed(btn, on) {
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+      function slotMap(row) {
+        try {
+          var m = JSON.parse(stonsOf(row).value || '{}');
+          return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
+        } catch (e) { return {}; }
+      }
+      function slotBox(slot) { return slot.parentElement.querySelector('input[name^="stone-"]'); }
+      function writeSlots(row) {
+        var m = {};
+        row.querySelectorAll('.stone-slot').forEach(function (slot) {
+          var v = slot.querySelector('.stone-tons').value.trim();
+          if (!slotBox(slot).checked) { return; }
+          if (v) { m[slot.dataset.stone] = v; } else if (slot.classList.contains('is-rest')) { m[slot.dataset.stone] = REST; }
+        });
+        stonsOf(row).value = JSON.stringify(m);
+      }
+      function renderSlots(row) {
+        var m = slotMap(row);
+        row.querySelectorAll('.stone-slot').forEach(function (slot) {
+          var on = slotBox(slot).checked;
+          var input = slot.querySelector('.stone-tons');
+          var rest = on && m[slot.dataset.stone] === REST;
+          slot.classList.toggle('is-on', on);
+          slot.classList.toggle('is-rest', rest);
+          setPressed(slot.querySelector('.rest-btn'), rest);
+          input.placeholder = rest ? 'รับที่เหลือ' : 'กรอกตัน';
+          if (document.activeElement !== input) { input.value = on && !rest ? (m[slot.dataset.stone] || '') : ''; }
+        });
+      }
+      // แบบของบรรทัด : ติ๊กหิน -> ทุกหินกด "ที่เหลือ" = ที่เหลือ · นอกนั้น = ตามตัน (ช่องตันรวมแก้เองไม่ได้)
+      //                ไม่ติ๊กหิน -> กด "ที่เหลือ" ไว้และช่องตันว่าง = ที่เหลือ · นอกนั้น = ตามตัน
+      function deriveKind(row) {
+        var stones = tickedStones(row);
+        var kind;
+        if (stones.length) {
+          var m = slotMap(row);
+          kind = stones.every(function (s) { return m[s] === REST; }) ? 'rest' : 'tons';
+        } else {
+          kind = kindOf(row).value === 'rest' && !tonsOf(row).value.trim() ? 'rest' : 'tons';
+        }
+        kindOf(row).value = kind;
+        tonsOf(row).readOnly = stones.length > 0;
+        tonsOf(row).placeholder = stones.length ? 'รวมให้เอง' : (kind === 'rest' ? 'รับที่เหลือ' : 'กรอกตัน');
+        var btn = row.querySelector('.line-rest');
+        btn.classList.toggle('d-none', stones.length > 0);
+        setPressed(btn, kind === 'rest');
+      }
+      function readLines() {
+        lines = [];
+        lineRows.forEach(function (row) {
+          var payer = row.querySelector('select[name^="payer-"]');
+          lines.push({ payer: payer.value, name: payer.value ? payer.options[payer.selectedIndex].text.trim() : '',
+                       stones: tickedStones(row), kind: kindOf(row).value, slots: slotMap(row) });
+        });
+      }
+      function lineOk(n, stone) {
+        var l = lines[Number(n)];
+        return !!(l && l.payer && (!l.stones.length || l.stones.indexOf(stone) >= 0));
+      }
+      // ทีมของหินนี้ในบรรทัดนี้ เป็นแบบ "ที่เหลือ" ไหม
+      function isRestFor(n, stone) {
+        var l = lines[Number(n)];
+        if (!l || !l.payer) { return false; }
+        if (l.stones.length) { return l.stones.indexOf(stone) >= 0 && l.slots[stone] === REST; }
+        return l.kind !== 'tons';
+      }
+      function teamTons(tr) { return num(tr.cells[3].textContent) || 0; }
+      // ทีมที่แบ่งหลายนาม : splits[ทีม][บรรทัด] = ตันที่กรอก · ช่องติ๊กของทีมนั้นซ่อนไว้ ใช้เก็บว่านาม "ที่เหลือ" คนไหนได้ส่วนที่เหลือ
+      var splitsInput = card.querySelector('.card-splits');
+      var splits = {};
+      try { splits = JSON.parse(splitsInput.value || '{}') || {}; } catch (e) { splits = {}; }
+      var splitOpen = {};   // ทีมที่กด "แบ่ง" ในหน้านี้ : นามที่ติ๊กไว้ก่อนแบ่ง ('' = ไม่มี) กด "เลิกแบ่ง" แล้วคืนให้
+      function partsOf(tr) { return splits[tr.dataset.team] || {}; }
+      function isSplit(tr) { return Object.keys(partsOf(tr)).length > 0; }
+      function setPart(tr, n, tons) {
+        var parts = partsOf(tr);
+        if (tons > 0) { parts[n] = round3(tons).toFixed(3); } else { delete parts[n]; }
+        if (Object.keys(parts).length) { splits[tr.dataset.team] = parts; } else { delete splits[tr.dataset.team]; }
+        splitsInput.value = JSON.stringify(splits);
+      }
+      function dropSplit(tr) {
+        delete splits[tr.dataset.team];
+        delete splitOpen[tr.dataset.team];
+        splitsInput.value = JSON.stringify(splits);
+      }
+      // ตันของทีมที่ยังไม่ได้กรอกให้นามไหน
+      function teamLeft(tr) {
+        var parts = partsOf(tr);
+        return round3(Object.keys(parts).reduce(function (sum, n) { return sum - (num(parts[n]) || 0); }, teamTons(tr)));
+      }
+      // ตันที่บรรทัดนี้ได้จากทีมนี้
+      function teamShare(tr, n) {
+        var parts = partsOf(tr);
+        if (n in parts) { return num(parts[n]) || 0; }
+        var on = tr.querySelector('.team-pin:checked');
+        return on && on.value === String(n) ? Math.max(teamLeft(tr), 0) : 0;
+      }
+      function teamRowsOf(productRow) {
+        var out = [];
+        for (var tr = productRow.nextElementSibling; tr && tr.classList.contains('group-team-row'); tr = tr.nextElementSibling) {
+          out.push(tr);
+        }
+        return out;
+      }
+      // "ที่เหลือ" : ติ๊กทุกทีมที่ยังไม่มีนามให้เลย · บรรทัดที่ระบุหินได้ก่อนบรรทัดทุกหิน
+      // คิดใหม่ทุกครั้งที่มีอะไรเปลี่ยน ทีมที่หลุดจากนามตามตันจึงกลับมาอยู่ที่นี่เอง
+      function fillRest() {
+        var order = [];
+        lines.forEach(function (l, n) { if (l.payer) { order.push(n); } });
+        order.sort(function (a, b) { return (lines[b].stones.length ? 1 : 0) - (lines[a].stones.length ? 1 : 0) || a - b; });
+        table.querySelectorAll('.group-team-row').forEach(function (tr) {
+          var stone = tr.dataset.stone;
+          var on = tr.querySelector('.team-pin:checked');
+          if (on && isRestFor(on.value, stone)) { on.checked = false; on = null; }
+          if (on && isSplit(tr) && teamLeft(tr) < 0.001) { on.checked = false; }
+          if (on || (isSplit(tr) && teamLeft(tr) < 0.001)) { return; }
+          for (var i = 0; i < order.length; i++) {
+            if (lineOk(order[i], stone) && isRestFor(order[i], stone) && !(order[i] in partsOf(tr))) {
+              tr.querySelector('.team-pin[value="' + order[i] + '"]').checked = true;
+              return;
+            }
+          }
+        });
+      }
+      function paintPins() {
+        readLines();
+        lines.forEach(function (l, n) {
+          table.querySelectorAll('[data-pin-line="' + n + '"]').forEach(function (cell) {
+            cell.style.display = l.payer ? '' : 'none';
+          });
+          var head = table.querySelector('th[data-pin-line="' + n + '"] .pin-name');
+          if (head) { head.textContent = (n + 1) + '. ' + l.name + (l.payer && l.kind !== 'tons' ? ' (ที่เหลือ)' : ''); }
+        });
+        // ติ๊กที่ใช้ไม่ได้แล้ว (เอานามออก / ไม่ได้ติ๊กหินนั้นแล้ว) เอาออก ทีมนั้นจะไปที่ "ที่เหลือ"
+        table.querySelectorAll('.group-team-row').forEach(function (tr) {
+          var on = tr.querySelector('.team-pin:checked');
+          if (on && !lineOk(on.value, tr.dataset.stone)) { on.checked = false; }
+          Object.keys(partsOf(tr)).forEach(function (n) { if (!lineOk(n, tr.dataset.stone)) { setPart(tr, n, 0); } });
+          on = tr.querySelector('.team-pin:checked');
+          if (on && isSplit(tr) && !isRestFor(on.value, tr.dataset.stone)) {   // ที่เหลือของทีมให้นามตามตัน : เก็บเป็นเลขในช่อง
+            on.checked = false;
+            setPart(tr, on.value, teamLeft(tr));
+          }
+        });
+        fillRest();
+        table.querySelectorAll('.group-team-row').forEach(function (tr) {
+          var usable = 0;
+          tr.querySelectorAll('.team-pin').forEach(function (box) {
+            var ok = lineOk(box.value, tr.dataset.stone);
+            box.style.visibility = ok ? '' : 'hidden';
+            if (ok) { usable++; }
+          });
+          var on = tr.querySelector('.team-pin:checked');
+          paintSplit(tr, usable);
+          on = isSplit(tr) ? null : on;   // แบ่งหลายนาม : ไม่ระบายทั้งแถวเป็นสีของนามเดียว
+          tr.classList.toggle('is-pinned', !!on);
+          if (on) {
+            var c = colours[Number(on.value)] || '#6c757d';
+            tr.style.setProperty('--pin', c);
+            tr.style.setProperty('--pin-bg', c + '38');
+          }
+        });
+        table.querySelectorAll('.group-product-row').forEach(function (p) {
+          var teams = teamRowsOf(p);
+          p.querySelectorAll('.product-pin').forEach(function (box) {
+            box.style.visibility = lineOk(box.value, p.dataset.stone) ? '' : 'hidden';
+            box.checked = teams.length > 0 && teams.every(function (tr) {
+              var t = tr.querySelector('.team-pin[value="' + box.value + '"]');
+              return t && t.checked && !isSplit(tr);
+            });
+          });
+        });
+      }
+      // ช่องตันต่อนามของทีมที่แบ่ง : สร้างตอนกด "แบ่ง" · นามที่รับ "ที่เหลือ" โชว์ตันที่เหลือของทีมเป็นสีเข้ม
+      function paintSplit(tr, usable) {
+        var open = isSplit(tr) || (tr.dataset.team in splitOpen && usable > 1);
+        var btn = tr.querySelector('.split-btn');
+        btn.style.display = open || usable > 1 ? '' : 'none';
+        btn.textContent = open ? 'เลิกแบ่ง' : 'แบ่ง';
+        tr.classList.toggle('is-split', open);
+        var mark = tr.querySelector('.group-mark');
+        mark.innerHTML = '';
+        if (!open) { return; }
+        var parts = partsOf(tr);
+        var on = tr.querySelector('.team-pin:checked');
+        tr.querySelectorAll('.team-pin').forEach(function (box) {
+          var input = box.parentElement.querySelector('.team-split');
+          if (!input) {
+            input = document.createElement('input');
+            input.type = 'text';
+            input.inputMode = 'decimal';
+            input.className = 'form-control form-control-sm team-split';
+            input.title = 'ตันของทีมนี้ที่นามนี้รับ';
+            input.addEventListener('change', function () {
+              var value = num(input.value);
+              setPart(tr, box.value, 0);
+              if (value > 0) {
+                var max = teamLeft(tr);
+                if (value > max) { value = max; flash(input); }   // กรอกเกินที่เหลือของทีม = ได้เท่าที่เหลือ
+                setPart(tr, box.value, value);
+              }
+              paintPins();
+              fillTons();
+            });
+            box.parentElement.insertBefore(input, box);
+            var restBtn = document.createElement('button');
+            restBtn.type = 'button';
+            restBtn.className = 'btn btn-sm btn-link rest-btn team-rest';
+            restBtn.textContent = 'ที่เหลือ';
+            restBtn.title = 'นามนี้รับส่วนที่เหลือของทีมนี้';
+            restBtn.addEventListener('click', function () {
+              setPart(tr, box.value, teamLeft(tr));
+              paintPins();
+              fillTons();
+            });
+            box.parentElement.appendChild(restBtn);
+          }
+          box.parentElement.querySelector('.team-rest').classList.toggle('is-on',
+            isSplit(tr) && !on && !(box.value in parts) && teamLeft(tr) >= 0.001 && box.style.visibility !== 'hidden');
+          input.style.visibility = box.style.visibility;
+          input.value = parts[box.value] || '';
+          var rest = box === on;
+          input.classList.toggle('is-got', rest);
+          input.placeholder = rest ? round3(teamLeft(tr)).toFixed(3) : 'ตัน';
+        });
+        if (!on && teamLeft(tr) >= 0.001) {
+          var note = document.createElement('span');
+          note.className = 'split-left';
+          note.textContent = 'เหลือ ' + fmt(teamLeft(tr));
+          mark.appendChild(note);
+        }
+      }
+      // เอาติ๊กของบรรทัดนี้ออก (stone = เฉพาะหินนั้น) : ลบเลขตัน / กดปุ่ม "ที่เหลือ"
+      function clearPins(n, stone) {
+        table.querySelectorAll('.group-team-row').forEach(function (tr) {
+          if (stone && tr.dataset.stone !== stone) { return; }
+          var on = tr.querySelector('.team-pin:checked');
+          if (on && on.value === String(n)) { on.checked = false; }
+          setPart(tr, n, 0);
+        });
+      }
+      function pinTeam(tr, n, on) {
+        if (on) { setPart(tr, n, 0); }
+        tr.querySelectorAll('.team-pin').forEach(function (box) {
+          box.checked = on ? box.value === String(n) : (box.value === String(n) ? false : box.checked);
+        });
+      }
+      table.querySelectorAll('.team-pin').forEach(function (box) {
+        box.addEventListener('change', function () {
+          pinTeam(box.closest('tr'), box.value, box.checked);
+          paintPins();
+        });
+      });
+      table.querySelectorAll('.split-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var tr = btn.closest('tr');
+          if (tr.classList.contains('is-split')) {
+            var back = splitOpen[tr.dataset.team];
+            dropSplit(tr);
+            if (back) { pinTeam(tr, back, true); }
+          } else {
+            var on = tr.querySelector('.team-pin:checked');
+            splitOpen[tr.dataset.team] = on ? on.value : '';
+            if (on) { on.checked = false; }
+          }
+          paintPins();
+          fillTons();
+          var first = tr.classList.contains('is-split') && tr.querySelector('.team-split');
+          if (first) { first.focus(); }
+        });
+      });
+      table.querySelectorAll('.product-pin').forEach(function (box) {
+        box.addEventListener('change', function () {
+          var p = box.closest('tr');
+          teamRowsOf(p).forEach(function (tr) {
+            if (box.checked) { dropSplit(tr); }
+            pinTeam(tr, box.value, box.checked);
+          });
+          paintPins();
+        });
+      });
+      // ยอดที่ติ๊ก : 'n|' = ทั้งบรรทัด · 'n|หิน' = หินนั้นของบรรทัด
+      function pinnedSums() {
+        var sums = {};
+        table.querySelectorAll('.group-team-row').forEach(function (tr) {
+          lineRows.forEach(function (row, n) {
+            var t = teamShare(tr, n);
+            if (!t) { return; }
+            sums[n + '|'] = (sums[n + '|'] || 0) + t;
+            sums[n + '|' + tr.dataset.stone] = (sums[n + '|' + tr.dataset.stone] || 0) + t;
+          });
+        });
+        return sums;
+      }
+      function round3(x) { return Math.round((x || 0) * 1000) / 1000; }
+      function fmt(x) { return (x || 0).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 }); }
+      function flash(input) {
+        input.classList.add('is-auto');
+        setTimeout(function () { input.classList.remove('is-auto'); }, 900);
+      }
+      var lastSums = {};
+      var targets = {};   // ตันที่ผู้ใช้กรอก (ก่อนระบบปัดเป็นทั้งทีม) ไว้โชว์ว่า "กรอก x · ได้ y"
+      function showRest(input, on, tons) {
+        input.classList.toggle('rest-sum', !!on);
+        if (on) { input.placeholder = round3(tons).toFixed(3); }
+      }
+      function paintNotes(sums) {
+        lineRows.forEach(function (row, n) {
+          var note = row.querySelector('.line-note');
+          var payer = row.querySelector('select[name^="payer-"]').value;
+          var stones = tickedStones(row);
+          var m = slotMap(row);
+          row.querySelectorAll('.stone-slot').forEach(function (slot) {
+            var got = slot.querySelector('.stone-got');
+            var key = n + '|' + slot.dataset.stone;
+            showRest(slot.querySelector('.stone-tons'), payer && slotBox(slot).checked && m[slot.dataset.stone] === REST, sums[key]);
+            if (!payer || !slotBox(slot).checked) { got.textContent = ''; return; }
+            if (m[slot.dataset.stone] === REST) {
+              got.textContent = '';
+            } else if (targets[key] !== undefined && round3(targets[key]) !== round3(sums[key])) {
+              got.textContent = '(กรอก ' + fmt(targets[key]) + ')';
+            } else {
+              got.textContent = '';
+            }
+          });
+          var total = sums[n + '|'] || 0;
+          showRest(tonsOf(row), payer && kindOf(row).value !== 'tons', total);
+          if (!note) { return; }
+          if (!payer) {
+            note.textContent = '';
+          } else if (kindOf(row).value !== 'tons') {
+            note.textContent = '';
+          } else if (!stones.length && targets[n + '|'] !== undefined && round3(targets[n + '|']) !== round3(total)) {
+            note.textContent = 'กรอก ' + fmt(targets[n + '|']) + ' · ได้ทั้งทีม ' + fmt(total) + ' ตัน';
+          } else if (!total) {
+            note.textContent = 'กรอกตัน หรือกด "ที่เหลือ"';
+          } else {
+            note.textContent = '';
+          }
+        });
+      }
+      // ช่องตันเดินตามที่ติ๊ก : ช่องรายหินที่เป็นเลข = ยอดติ๊กของหินนั้น · ช่องตันรวม = ยอดติ๊กทั้งบรรทัด (บรรทัดตามตัน)
+      function changed(sums, key) { return !(key in lastSums) || round3(lastSums[key]) !== round3(sums[key]); }
+      function fillTons() {
+        var sums = pinnedSums();
+        lineRows.forEach(function (row, n) {
+          var stones = tickedStones(row);
+          var tons = tonsOf(row);
+          if (stones.length) {
+            var m = slotMap(row);
+            var dirty = false;
+            stones.forEach(function (s) {
+              if (m[s] === REST || !changed(sums, n + '|' + s)) { return; }
+              if (!m[s] && !sums[n + '|' + s]) { return; }   // ยังไม่ได้เลือก และไม่มีทีมที่ติ๊กเอง
+              m[s] = round3(sums[n + '|' + s]).toFixed(3);
+              dirty = true;
+            });
+            if (dirty) { stonsOf(row).value = JSON.stringify(m); renderSlots(row); }
+            deriveKind(row);
+            var total = kindOf(row).value === 'tons' && sums[n + '|'] ? round3(sums[n + '|']).toFixed(3) : '';
+            if (tons.value !== total) { tons.value = total; flash(tons); }
+          } else if (kindOf(row).value === 'tons' && changed(sums, n + '|')) {
+            var sum = round3(sums[n + '|']);
+            tons.value = sum > 0 ? sum.toFixed(3) : '';
+            flash(tons);
+          }
+        });
+        lastSums = sums;
+        paintNotes(sums);
+      }
+      table.querySelectorAll('.team-pin, .product-pin').forEach(function (box) {
+        box.addEventListener('change', function () { setTimeout(fillTons, 0); });
+      });
+      // กรอกตัน -> ติ๊กทีมทั้งทีมให้ใกล้ยอดที่สุด : เครดิตน้อยก่อน หยิบทีมที่ยังไม่เกินยอด
+      // ยังขาดอยู่ก็ดูว่าเพิ่มอีก 1 ทีมแล้วใกล้ขึ้นไหม · ไม่ตัดแบ่งทีม (แบบที่บัญชีทำ) · ทีมของ "ที่เหลือ" หยิบมาได้
+      // stone = หินเดียว (ช่องรายหิน) · null = ทุกหินของบรรทัด (ช่องตันรวม ตอนไม่ติ๊กหิน)
+      function autoPick(n, stone) {
+        var row = lineList[n];
+        readLines();
+        var key = n + '|' + (stone || '');
+        var target = num(stone ? lines[n].slots[stone] : tonsOf(row).value);
+        if (!(target > 0) || !lines[n].payer) { paintPins(); fillTons(); return; }
+        targets[key] = target;
+        var cands = [];
+        var base = 0;   // ได้จากทีมที่แบ่งหลายนามอยู่แล้ว : ผู้ใช้กำหนดเอง ระบบไม่ไปเปลี่ยน
+        table.querySelectorAll('.group-team-row').forEach(function (tr, i) {
+          var st = tr.dataset.stone;
+          if (stone && st !== stone) { return; }
+          if (tr.classList.contains('is-split')) { base += teamShare(tr, n); return; }
+          var on = tr.querySelector('.team-pin:checked');
+          if (on && on.value === String(n)) { on.checked = false; on = null; }
+          if (on && !isRestFor(on.value, st)) { return; }
+          if (!lineOk(n, st)) { return; }
+          cands.push({ tr: tr, i: i, tons: teamTons(tr),
+                       credit: tr.dataset.credit === '' ? Infinity : Number(tr.dataset.credit) });
+        });
+        cands.sort(function (a, b) { return (a.credit - b.credit) || (a.i - b.i); });
+        // 1) เครดิตน้อยก่อน หยิบทีมที่ใส่แล้วยังไม่เกินยอด
+        var sum = base, picked = [], pool = [];
+        cands.forEach(function (c) {
+          if (sum + c.tons <= target + 0.0005) { picked.push(c); sum += c.tons; } else { pool.push(c); }
+        });
+        // 2) ขยับให้ใกล้ยอดขึ้น : เพิ่ม / เอาออก / สลับ ทีละ 1 ทีม จนใกล้กว่านี้ไม่ได้แล้ว
+        for (var round = 0; round < 300; round++) {
+          var bestD = Math.abs(sum - target) - 0.0005, move = null;
+          picked.forEach(function (p, a) {
+            var d = Math.abs(sum - p.tons - target);
+            if (d < bestD) { bestD = d; move = [a, -1]; }
+          });
+          pool.forEach(function (q, b) {
+            var d = Math.abs(sum + q.tons - target);
+            if (d < bestD) { bestD = d; move = [-1, b]; }
+            picked.forEach(function (p, a) {
+              var d2 = Math.abs(sum - p.tons + q.tons - target);
+              if (d2 < bestD) { bestD = d2; move = [a, b]; }
+            });
+          });
+          if (!move) { break; }
+          var out = move[0] >= 0 ? picked.splice(move[0], 1)[0] : null;
+          var inn = move[1] >= 0 ? pool.splice(move[1], 1)[0] : null;
+          if (out) { pool.push(out); sum -= out.tons; }
+          if (inn) { picked.push(inn); sum += inn.tons; }
+        }
+        picked.forEach(function (c) { pinTeam(c.tr, n, true); });
+        paintPins();
+        delete lastSums[key];   // บังคับเขียนช่องตันใหม่ แม้ยอดจะเท่าเดิม
+        fillTons();
+      }
+      // เพิ่ม / ลบบรรทัดนาม : โชว์เท่าที่ใช้ · ลบบรรทัดกลาง = บรรทัดล่างเลื่อนขึ้นแทน (พร้อมติ๊กทีมของบรรทัดนั้น)
+      var lineList = Array.prototype.slice.call(lineRows);
+      var addBtn = card.querySelector('.line-add');
+      function lineState(row) {
+        return {
+          payer: row.querySelector('select[name^="payer-"]').value, kind: kindOf(row).value,
+          tons: tonsOf(row).value, stons: stonsOf(row).value, stones: tickedStones(row)
+        };
+      }
+      function setLine(row, st) {
+        row.querySelector('select[name^="payer-"]').value = st.payer;
+        kindOf(row).value = st.kind;
+        tonsOf(row).value = st.tons;
+        stonsOf(row).value = st.stons;
+        row.querySelectorAll('input[name^="stone-"]').forEach(function (x) { x.checked = st.stones.indexOf(x.value) >= 0; });
+        renderSlots(row);
+        deriveKind(row);
+      }
+      var shown = 1;
+      lineList.forEach(function (row, n) { if (lineState(row).payer) { shown = n + 1; } });
+      function setShown(k) {
+        shown = Math.max(1, Math.min(k, lineList.length));
+        lineList.forEach(function (row, n) { row.classList.toggle('is-hidden', n >= shown); });
+        if (addBtn) { addBtn.disabled = shown >= lineList.length; }
+      }
+      setShown(shown);
+      if (addBtn) {
+        addBtn.addEventListener('click', function () {
+          setShown(shown + 1);
+          var payer = lineList[shown - 1].querySelector('select[name^="payer-"]');
+          if (payer) { payer.focus(); }
+        });
+      }
+      lineList.forEach(function (row, i) {
+        var btn = row.querySelector('.line-remove');
+        if (!btn) { return; }
+        btn.addEventListener('click', function () {
+          var k = shown;
+          for (var j = i; j < k - 1; j++) { setLine(lineList[j], lineState(lineList[j + 1])); }
+          setLine(lineList[k - 1], { payer: '', kind: 'tons', tons: '', stons: '{}', stones: [] });
+          table.querySelectorAll('.group-team-row').forEach(function (tr) {
+            var parts = partsOf(tr);
+            Object.keys(parts).map(Number).sort(function (a, b) { return a - b; }).forEach(function (x) {
+              if (x < i) { return; }
+              var tons = num(parts[x]);
+              setPart(tr, x, 0);
+              if (x > i) { setPart(tr, x - 1, tons); }
+              parts = partsOf(tr);
+            });
+            var on = tr.querySelector('.team-pin:checked');
+            if (!on) { return; }
+            var v = Number(on.value);
+            if (v < i) { return; }
+            on.checked = false;
+            if (v > i) { tr.querySelector('.team-pin[value="' + (v - 1) + '"]').checked = true; }
+          });
+          Object.keys(splitOpen).forEach(function (team) { splitOpen[team] = ''; });   // เลขบรรทัดเลื่อนแล้ว
+          targets = {};
+          setShown(k - 1);
+          paintStones();
+          paintPins();
+          lastSums = pinnedSums();
+          paintNotes(lastSums);
+        });
+      });
+      lineList.forEach(function (row, n) {
+        var tons = tonsOf(row);
+        // ช่องตันรวม (ตอนไม่ติ๊กหิน) : พิมพ์ = เปลี่ยนแบบ · ออกจากช่อง = ติ๊กทีมให้ใหม่
+        tons.addEventListener('input', function () {
+          if (tons.readOnly) { return; }
+          deriveKind(row);
+          delete targets[n + '|'];
+        });
+        tons.addEventListener('change', function () {
+          if (tons.readOnly) { return; }
+          if (tons.value.trim()) { autoPick(n, null); } else { clearPins(n, null); paintPins(); fillTons(); }
+        });
+        row.querySelector('.line-rest').addEventListener('click', function () {
+          var on = kindOf(row).value !== 'rest';
+          tons.value = '';
+          kindOf(row).value = on ? 'rest' : 'tons';
+          delete targets[n + '|'];
+          deriveKind(row);
+          clearPins(n, null);
+          paintPins();
+          fillTons();
+        });
+        // ช่องตันรายหิน : กรอกเลข = ติ๊กทีมของหินนั้นให้ · ลบเลขออก = ไม่รับหินนั้น · ปุ่ม = รับที่เหลือของหินนั้น
+        row.querySelectorAll('.stone-slot').forEach(function (slot) {
+          var input = slot.querySelector('.stone-tons');
+          slot.querySelector('.rest-btn').addEventListener('click', function () {
+            slot.classList.toggle('is-rest');
+            input.value = '';
+            delete targets[n + '|' + slot.dataset.stone];
+            writeSlots(row);
+            renderSlots(row);
+            deriveKind(row);
+            clearPins(n, slot.dataset.stone);
+            paintPins();
+            fillTons();
+          });
+          input.addEventListener('input', function () {
+            slot.classList.remove('is-rest');
+            writeSlots(row);
+            renderSlots(row);
+            deriveKind(row);
+            delete targets[n + '|' + slot.dataset.stone];
+          });
+          input.addEventListener('change', function () {
+            writeSlots(row);
+            deriveKind(row);
+            if (input.value.trim()) { autoPick(n, slot.dataset.stone); }
+            else { clearPins(n, slot.dataset.stone); paintPins(); fillTons(); }
+          });
+        });
+        row.querySelectorAll('select, input[type=checkbox]').forEach(function (s) {
+          s.addEventListener('change', function () {
+            if (s.name.indexOf('stone-') === 0) {
+              // ติ๊กหินแรกตอนช่องตันรวมมีเลขอยู่ : ย้ายเลขนั้นไปเป็นตันของหินนั้น
+              var stones = tickedStones(row);
+              var m = slotMap(row);
+              if (s.checked && stones.length === 1 && !Object.keys(m).length && num(tons.value) > 0) {
+                m[s.value] = tons.value.trim();
+                stonsOf(row).value = JSON.stringify(m);
+              } else if (s.checked && kindOf(row).value === 'rest') {   // บรรทัดที่รับที่เหลืออยู่ : หินที่ติ๊กเพิ่มก็รับที่เหลือ
+                m[s.value] = REST;
+                stonsOf(row).value = JSON.stringify(m);
+              }
+              renderSlots(row);
+              writeSlots(row);
+            }
+            deriveKind(row);
+            paintStones();
+            var picked = s.name.indexOf('stone-') === 0 && s.checked && slotMap(row)[s.value];
+            if (picked) { autoPick(n, s.value); } else { paintPins(); fillTons(); }
+          });
+        });
+      });
+      // เปิดหน้า : ของเดิม "ทั้งหมด" = ที่เหลือ · บรรทัดหินเดียวแบบตามตันที่ยังไม่มีตันรายหิน ย้ายเลขไปที่หินนั้น
+      // หินที่ติ๊กแต่ไม่มีตัน (การ์ดที่บันทึกก่อนมีปุ่ม "ที่เหลือ") : บรรทัดที่เหลือ = ที่เหลือ · นอกนั้นเอายอดทีมที่ติ๊กไว้
+      var openSums = pinnedSums();
+      lineList.forEach(function (row, n) {
+        var stones = tickedStones(row);
+        var m = slotMap(row);
+        if (stones.length === 1 && kindOf(row).value === 'tons' && !Object.keys(m).length && num(tonsOf(row).value) > 0) {
+          m[stones[0]] = tonsOf(row).value.trim();
+        }
+        if (kindOf(row).value === 'all') { kindOf(row).value = 'rest'; }
+        if (kindOf(row).value === 'rest') { tonsOf(row).value = ''; }
+        if (!row.querySelector('select[name^="payer-"]').value) { kindOf(row).value = 'tons'; }
+        stones.forEach(function (s) {
+          if (m[s]) { return; }
+          if (kindOf(row).value === 'rest') { m[s] = REST; }
+          else if (openSums[n + '|' + s]) { m[s] = round3(openSums[n + '|' + s]).toFixed(3); }
+        });
+        stonsOf(row).value = JSON.stringify(m);
+        renderSlots(row);
+        deriveKind(row);
+      });
+      paintStones();
+      paintPins();
+      lastSums = pinnedSums();
+      paintNotes(lastSums);
+    });
+  })();
+</script>
+{% endblock %}

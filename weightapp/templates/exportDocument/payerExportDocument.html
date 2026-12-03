@@ -39,7 +39,7 @@
   <div class="page-title">
     <div class="row">
       <div class="col-12 col-md-6 order-md-1 order-last">
-        <h3>แบ่งนามที่จ่าย</h3>
+        <h3>แบ่งนามที่จ่าย (แบบเดิม)</h3>
         <p class="text-subtitle text-muted mb-0">ตั้งเป้าตันของแต่ละนาม แล้วแบ่งแถวทีมของใบปะหน้าเหมืองให้นามจนครบเป้า จากนั้นออกไฟล์บัญชีทีละนาม</p>
       </div>
       <div class="col-12 col-md-6 order-md-2 order-first">
@@ -47,7 +47,8 @@
           <ol class="breadcrumb">
             <li class="breadcrumb-item"><a href="{% url 'home' %}">Dashboard</a></li>
             <li class="breadcrumb-item"><a href="{% url 'viewExportDocument' %}?month={{ selected_month }}">Export เอกสาร</a></li>
-            <li class="breadcrumb-item active" aria-current="page">แบ่งนามที่จ่าย</li>
+            <li class="breadcrumb-item"><a href="{% url 'viewExportDocumentPayer' %}?month={{ selected_month }}">แบ่งนามที่จ่าย</a></li>
+            <li class="breadcrumb-item active" aria-current="page">แบบเดิม</li>
           </ol>
         </nav>
       </div>
@@ -70,8 +71,8 @@
             <button type="submit" class="btn btn-primary">
               <i class="fa-solid fa-magnifying-glass"></i> ดูข้อมูล
             </button>
-            <a class="btn btn-outline-secondary ms-md-auto" href="{% url 'viewExportDocument' %}?month={{ selected_month }}">
-              <i class="fa-solid fa-arrow-left"></i> กลับหน้า Export เอกสาร
+            <a class="btn btn-outline-secondary ms-md-auto" href="{% url 'viewExportDocumentPayer' %}?month={{ selected_month }}">
+              <i class="fa-solid fa-arrow-left"></i> กลับหน้าแบ่งนามที่จ่าย
             </a>
           </div>
         </form>

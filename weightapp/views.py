@@ -17325,7 +17325,9 @@ def _exportDocumentPayerNotApproved(rows, filters):
 
 @login_required(login_url='login')
 def viewExportDocumentPayer(request):
-    """บัญชีแบ่งนามที่จ่าย (issue #137) : เป้าตันต่อชนิดหิน + เลือกนามให้แถวทีมแบบใบปะหน้า + ปุ่มออกไฟล์ทีละนาม"""
+    """หน้าแบ่งนามแบบเดิม (/exportDocument/payer/old/ · หน้าหลักคือแบบการ์ด viewExportDocumentPayerGroup)
+
+    บัญชีแบ่งนามที่จ่าย (issue #137) : เป้าตันต่อชนิดหิน + เลือกนามให้แถวทีมแบบใบปะหน้า + ปุ่มออกไฟล์ทีละนาม"""
     try:
         active = request.session['company_code']
     except KeyError:
@@ -18053,6 +18055,86 @@ def _exportDocumentPayerCardSetPost(data, origins):
                 splits.setdefault(index, {})[part[3]] = part[4]
         post['splits-%d' % n] = json.dumps(splits)
     return post
+
+
+@login_required(login_url='login')
+def viewExportDocumentPayerGroup(request):
+    """หน้าแบ่งนามที่จ่าย : แบ่งนามแบบการ์ด · กด + เพิ่มการ์ด เลือกต้นทาง ติ๊กทีม แล้วกรอกนาม (ตามตัน / ทั้งหมด / ที่เหลือ)"""
+    try:
+        active = request.session['company_code']
+    except KeyError:
+        return redirect('logout')
+    if not _userHasCompanyTab(request.user, active):
+        return _plainText('แท็บบริษัทที่เปิดอยู่ไม่ได้อยู่ในสิทธิ์ของผู้ใช้นี้', status=403)
+
+    data = request.POST if request.method == 'POST' else request.GET
+    rows, filters, month_list = _exportDocumentPayerScope(request, data.get('month') or '')
+    selected_month = filters['selected_month']
+    # เปิดหน้าเฉย ๆ (GET) : โหลดการ์ดที่บันทึกไว้ของเดือนนี้กลับมา
+    saved = None
+    if request.method != 'POST' and selected_month:
+        saved = ExportDocumentPayerCardSet.objects.filter(
+            month=_exportDocumentMonthStart(selected_month)).select_related('updated_by').first()
+    basis = data.get('basis') or EXPORT_DOC_GROUP_BASES[0][0]
+    if basis not in EXPORT_DOC_GROUP_BASIS_FIELD:
+        basis = EXPORT_DOC_GROUP_BASES[0][0]
+    companies = _exportDocumentPayerCompanies()
+    plan = export_plan = None
+    not_approved = 0
+    if rows is not None:
+        not_approved = _exportDocumentPayerNotApproved(rows, filters)
+        team_rows = _exportDocumentPayerTeamRows(rows)
+        origins = _exportDocumentPayerOrigins(rows, team_rows, basis)
+        if request.method == 'POST':
+            post = request.POST
+        elif saved:
+            saved_data = saved.data or {}
+            saved_basis = saved_data.get('basis')
+            if saved_basis in EXPORT_DOC_GROUP_BASIS_FIELD and saved_basis != basis:
+                saved_data = _exportDocumentPayerCardSetRebase(
+                    saved_data, _exportDocumentPayerOrigins(rows, team_rows, saved_basis), origins)
+            post = _exportDocumentPayerCardSetPost(saved_data, origins)
+        else:
+            post = {}
+        action = post.get('action') or ''
+        plan = _exportDocumentPayerCards(post, origins, companies, action)
+        if action == 'save':
+            if plan['errors']:
+                messages.error(request, 'ยังไม่ได้บันทึก : ' + ' · '.join(plan['errors']))
+            elif not plan['allocations']:
+                messages.error(request, 'ยังไม่ได้แบ่งการ์ดไหนเลย')
+            else:
+                month_start = _exportDocumentMonthStart(selected_month)
+                with transaction.atomic():
+                    _exportDocumentPayerGroupSave(request, month_start, team_rows, plan['allocations'])
+                    ExportDocumentPayerCardSet.objects.update_or_create(
+                        month=month_start, defaults={'data': _exportDocumentPayerCardSetData(plan, basis),
+                                                     'updated_by': request.user})
+                # ไม่ redirect : การ์ดที่กรอกไว้อยู่ในฟอร์ม ถ้าเปลี่ยนหน้าจะหายหมด
+                messages.success(request, 'บันทึกการแบ่งนามของเดือน %s แล้ว ออกไฟล์ได้ที่ ④ ด้านล่าง' % selected_month)
+        # ④ ปุ่มออกไฟล์ : อ่านจากที่บันทึกไว้ใน db (ชุดเดียวกับหน้าแบ่งนามที่จ่าย) ไม่ใช่จากที่กรอกค้างในการ์ด
+        targets, row_allocs = _exportDocumentPayerLoad(selected_month)
+        _exportDocumentPayerOriginCompanies(team_rows)
+        export_plan = _exportDocumentPayerPlan(team_rows, targets, row_allocs, companies)
+
+    context = {
+        'export_document_page': 'active',
+        active: 'active',
+        'month_list': month_list,
+        'selected_month': selected_month,
+        'tab_sees_all': filters['tab_sees_all'],
+        'plan': plan,
+        'export_plan': export_plan,
+        'not_approved': not_approved,
+        'origin_names': [o['name'] for o in plan['overview']] if plan else [],
+        'companies': companies,
+        'basis': basis,
+        'bases': EXPORT_DOC_GROUP_BASES,
+        'kinds': EXPORT_DOC_GROUP_KINDS,
+        'line_range': range(EXPORT_DOC_GROUP_LINES),
+        'saved_cards': saved,
+    }
+    return render(request, 'exportDocument/payerGroupExportDocument.html', context)
 
 
 @login_required(login_url='login')

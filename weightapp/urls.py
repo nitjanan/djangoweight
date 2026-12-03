@@ -3,6 +3,7 @@ from weightapp import views
 from weightapp import views_company_map
 from weightapp import views_similar_base
 from weightapp import views_weight_mirror
+from weightapp import views_weight_range
 from weightapp import views_production_api
 from django.contrib.auth import views as auth_views
 from weightapp.views import BaseScoopView, BaseScoopViewById, CreateBaseScoop, BaseStoneTypeList, LoginApiView, SignUpApiView
@@ -346,6 +347,12 @@ urlpatterns = [
       path('internationalFreightRate/destinations/edit/<int:id>/', views_company_map.editCompanyMap, name="editCompanyMap"),
       path('internationalFreightRate/destinations/delete/<int:id>/', views_company_map.deleteCompanyMap, name="deleteCompanyMap"),
       path('internationalFreightRate/destinations/api/customers/', views_company_map.companyMapCustomerSearch, name="companyMapCustomerSearch"),
+      # จัดการช่วงน้ำหนัก (dropdown ประเภทการแบกน้ำหนัก) ดู views_weight_range.py
+      path('internationalFreightRate/weightRanges/', views_weight_range.settingWeightRange, name="settingWeightRange"),
+      path('internationalFreightRate/weightRanges/create/', views_weight_range.createWeightRange, name="createWeightRange"),
+      path('internationalFreightRate/weightRanges/edit/<int:id>/', views_weight_range.editWeightRange, name="editWeightRange"),
+      path('internationalFreightRate/weightRanges/delete/<int:id>/', views_weight_range.deleteWeightRange, name="deleteWeightRange"),
+      path('internationalFreightRate/weightRanges/api/choices/', views_weight_range.weightRangeChoices, name="weightRangeChoices"),
       path('exportDocument/', views.viewExportDocument, name="viewExportDocument"),
       path('exportDocument/excel/', views.exportExcelExportDocument, name="exportExcelExportDocument"),
       path('exportDocument/progress/', views.exportDocumentProgress, name="exportDocumentProgress"),
@@ -355,8 +362,12 @@ urlpatterns = [
       path('exportDocument/edit/cancel/', views.cancelTripEdit, name="cancelTripEdit"),
       path('exportDocument/mineSummary/', views.exportExcelMineSummary, name="exportExcelMineSummary"),
       path('exportDocument/approval/', views.viewExportDocumentApproval, name="viewExportDocumentApproval"),
-      path('exportDocument/payer/', views.viewExportDocumentPayer, name="viewExportDocumentPayer"),
+      path('exportDocument/payer/', views.viewExportDocumentPayerGroup, name="viewExportDocumentPayer"),
+      # หน้าแบบเดิม (ตั้งเป้า + เลือกนามทีละแถวทีม) เก็บไว้ดูย้อนหลัง
+      path('exportDocument/payer/old/', views.viewExportDocumentPayer, name="viewExportDocumentPayerOld"),
       path('exportDocument/payer/excel/', views.exportExcelPayerDocument, name="exportExcelPayerDocument"),
+      # ลิงก์ช่วงทดลองของหน้าการ์ด : หน้าเดียวกับ exportDocument/payer/
+      path('exportDocument/payer/group/', views.viewExportDocumentPayerGroup),
       path('exportDocument/approveDay/', views.exportDocumentApproveDay, name="exportDocumentApproveDay"),
       path('baseCarTeam/api/options/', views.baseCarTeamOptions, name="baseCarTeamOptions"),
       path('baseCompanyCustomerMap/api/options/', views.baseCompanyCustomerMapOptions, name="baseCompanyCustomerMapOptions"),

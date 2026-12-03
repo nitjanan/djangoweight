@@ -318,6 +318,40 @@ class DayApprovalPageTests(TestCase):
         self.assertIn('ใบชั่งที่ไม่ได้นับ เพราะประเภทการบรรทุกว่าง (1 ใบ)', html)
         self.assertIn('029757', html)
 
+    def test_self_pickup_with_team_only_warns(self, _wc):
+        """ใบ "รับเอง" ที่มีทีม บนเส้นทางที่มีใบราคา : ไม่นับในรายงาน (กติกาเดิม) แต่ขึ้นเตือน
+        หน้า export มีกล่องเตือน + ปุ่มดูรายการ · หน้าอนุมัติยังอนุมัติได้ (เตือนอย่างเดียว)
+        ใบ "รับเอง" ที่ไม่มีทีม = ลูกค้ามารับเองจริง ไม่เตือน"""
+        for weight_id, team in ((41, 'บจก.ร้อยเกาะขนส่ง(2000)'), (42, '')):
+            Weight.objects.create(
+                weight_id=weight_id, date=date(2026, 8, 10), bws_id='P1V', customer_id='06-V-011',
+                customer_name='ศิลาชัยสุราษฎร์', carry_type_name=views.EXPORT_DOC_SELF_PICKUP, is_cancel=False,
+                car_team_name=team, car_registration_name='81-7148', doc_id='0329%02d' % weight_id,
+                stone_type_name='หิน', weight_total=Decimal('43.900'), origin_weight=Decimal('44.100'))
+
+        page = self.client.get('/exportDocument/', {'month': '2026-08'})
+        self.assertEqual(page.context['summary']['self_pickup_count'], 1)
+        self.assertEqual(page.context['self_pickup_by_bws'], [{'bws_id': 'P1V', 'trips': 1}])
+        self.assertNotIn(41, [r['weight_id'] for r in page.context['rows']])     # ยังไม่นับในรายงาน
+        html = page.content.decode('utf-8')
+        self.assertIn('ทีมรถร่วม แต่ประเภทการบรรทุกเป็น "รับเอง"', html)
+        self.assertIn('problem=self_pickup', html)
+        listed = self.client.get('/exportDocument/', {'month': '2026-08', 'problem': 'self_pickup'})
+        self.assertEqual([r['weight_id'] for r in listed.context['rows']], [41])
+
+        board = self.board()
+        cell = self.cell(board, 10)
+        self.assertEqual((cell['status'], cell['self_pickup']), (READY, 1))   # เตือนอย่างเดียว ไม่ใช่ปัญหา
+        self.assertIn('⚠ รับเอง 1', self.page().content.decode('utf-8'))
+        day_page = self.page(date='2026-08-10', origin=self.origin.id)
+        self.assertEqual([t['weight_id'] for t in day_page.context['day']['self_pickup_list']], [41])
+        day_html = day_page.content.decode('utf-8')
+        self.assertIn('ทีมรถร่วมแต่ประเภทการบรรทุกเป็น "รับเอง" (1 ใบ)', day_html)
+        self.assertIn('032941', day_html)
+        self.assertNotIn('{{', day_html)
+        self.post('approve', 10, cell['fingerprint'])
+        self.assertTrue(ExportDocumentDayApproval.objects.filter(date=date(2026, 8, 10)).exists())
+
     def test_get_is_not_allowed_to_approve(self, _wc):
         response = self.client.get('/exportDocument/approveDay/')
         self.assertEqual(response.status_code, 302)

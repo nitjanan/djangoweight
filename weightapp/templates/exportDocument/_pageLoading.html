@@ -1,0 +1,136 @@
+{% comment %}
+หน้าโหลด (ใช้ร่วมหน้าแบ่งนามที่จ่าย / แบ่งนามแบบการ์ด) : ใส่ใน block script
+- ส่งฟอร์มใด ๆ ในหน้า (เปลี่ยนต้นทาง เพิ่มการ์ด บันทึก ดูข้อมูล) = บังจอพร้อมข้อความ จนหน้าใหม่ขึ้น
+- ปุ่มออกไฟล์บัญชีทีละนาม = ไม่บังจอ หมุนที่ตัวปุ่มพร้อม % จาก server (exportDocumentProgress) จนไฟล์เริ่มส่งมา (cookie exportDownloadDone)
+- JS อื่นที่ส่งฟอร์มเอง (form.submit() ไม่ยิง event submit) เรียก window.pageLoading.show(ข้อความ) ก่อนส่ง
+{% endcomment %}
+<style>
+  #page-loading { position: fixed; inset: 0; z-index: 2000; display: none; align-items: center; justify-content: center;
+                  background: rgba(15, 23, 42, .35); backdrop-filter: blur(1px); }
+  #page-loading.is-on { display: flex; }
+  #page-loading .pl-box { min-width: 280px; max-width: 90vw; padding: 1.25rem 1.5rem; border-radius: .75rem; text-align: center;
+                          box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
+  #page-loading .pl-title { font-weight: 600; margin-top: .75rem; }
+  #page-loading .pl-note { font-size: .85rem; opacity: .75; min-height: 1.2em; margin-top: .25rem; }
+  /* ปุ่มออกไฟล์ที่กำลังสร้าง : แถบล่างปุ่มยาวตาม % */
+  a.btn.is-downloading { position: relative; overflow: hidden; pointer-events: none; cursor: progress; }
+  a.btn.is-downloading::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px;
+                                width: var(--dl-pct, 0%); background: currentColor; opacity: .6; transition: width .4s; }
+  a.btn.dl-wait:not(.is-downloading) { opacity: .5; cursor: wait; }
+</style>
+<div id="page-loading" role="status" aria-live="polite" aria-hidden="true">
+  <div class="pl-box card mb-0">
+    <div><span class="spinner-border text-primary" aria-hidden="true"></span></div>
+    <div class="pl-title">กำลังโหลด...</div>
+    <div class="pl-note"></div>
+  </div>
+</div>
+<script>
+  (function () {
+    var box = document.getElementById('page-loading');
+    if (!box) { return; }
+    var title = box.querySelector('.pl-title');
+    var note = box.querySelector('.pl-note');
+    var api = {
+      show: function (text, sub) {
+        title.textContent = text || 'กำลังโหลด...';
+        note.textContent = sub || '';
+        box.classList.add('is-on');
+        box.setAttribute('aria-hidden', 'false');
+      },
+      hide: function () {
+        box.classList.remove('is-on');
+        box.setAttribute('aria-hidden', 'true');
+      }
+    };
+    window.pageLoading = api;
+
+    // กดย้อนกลับมาหน้านี้ (หน้าเก่าจาก cache ของเบราว์เซอร์) ต้องไม่ค้างหน้าโหลดไว้
+    window.addEventListener('pageshow', function () { api.hide(); });
+
+    // ส่งฟอร์ม : ปล่อยให้ตัวอื่นยกเลิกได้ก่อน (เช่น confirm ลบการ์ด) แล้วค่อยบังจอ
+    document.querySelectorAll('form').forEach(function (form) {
+      form.addEventListener('submit', function (event) {
+        setTimeout(function () {
+          if (!event.defaultPrevented) { api.show('กำลังโหลดข้อมูล...', 'คำนวณเที่ยวและทีมของเดือนนี้ อาจใช้เวลาสักครู่'); }
+        }, 0);
+      });
+    });
+
+    // ปุ่มออกไฟล์ : ไม่บังจอ ให้ปุ่มที่กดหมุนเอง (ข้อความ + % + แถบล่างปุ่ม) หน้าอื่นยังเลื่อนดูได้
+    // หน้าไม่เปลี่ยน ต้องถาม server ว่าทำถึงไหน แล้วรอ cookie ว่าไฟล์เริ่มส่งมาแล้ว
+    // ออกได้ทีละไฟล์ (cookie ตัวเดียวกัน แยกไม่ออกว่าไฟล์ไหนเสร็จ) ปุ่มอื่นกดระหว่างนี้ = ไม่ทำอะไร
+    var PROGRESS_URL = "{% url 'exportDocumentProgress' %}";
+    var COOKIE = 'exportDownloadDone';
+    var busy = false;
+    var links = document.querySelectorAll('a[href*="{% url 'exportExcelPayerDocument' %}"]');
+    function setBusy(on) {
+      links.forEach(function (a) { a.classList.toggle('dl-wait', on); });
+    }
+    links.forEach(function (link) {
+      link.addEventListener('click', function (event) {
+        if (link.classList.contains('disabled')) { return; }
+        if (busy) { event.preventDefault(); return; }
+        busy = true;
+        setBusy(true);
+        var token = 'dl' + Date.now();
+        var url = new URL(link.href, window.location.origin);
+        url.searchParams.set('dl', token);
+        link.href = url.pathname + url.search;
+        document.cookie = COOKIE + '=; Max-Age=0; path=/';
+
+        var original = link.innerHTML;
+        var shown = 0;
+        link.style.minWidth = link.offsetWidth + 'px';   // ปุ่มไม่หดตอนเปลี่ยนข้อความ
+        link.classList.add('is-downloading');
+        link.setAttribute('aria-busy', 'true');
+        link.style.setProperty('--dl-pct', '0%');
+        link.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>' +
+                         '<span class="dl-text">กำลังสร้างไฟล์...</span>';
+        var text = link.querySelector('.dl-text');
+        function step(percent, label) {
+          if (percent > shown) { shown = percent; }
+          link.style.setProperty('--dl-pct', shown + '%');
+          text.textContent = (label || 'กำลังสร้างไฟล์') + ' ' + shown + '%';
+        }
+        function restore() {
+          link.innerHTML = original;
+          link.classList.remove('is-downloading');
+          link.removeAttribute('aria-busy');
+          link.style.removeProperty('--dl-pct');
+          link.style.minWidth = '';
+          busy = false;
+          setBusy(false);
+        }
+
+        var polling = false;
+        var poll = setInterval(function () {
+          if (polling) { return; }
+          polling = true;
+          fetch(PROGRESS_URL + '?dl=' + token, { credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (d) { if (d.percent !== null && d.percent !== undefined) { step(d.percent, d.label); } })
+            .catch(function () {})
+            .then(function () { polling = false; });
+        }, 700);
+        var deadline = Date.now() + 600000;
+        var watch = setInterval(function () {
+          var done = document.cookie.indexOf(COOKIE + '=1') !== -1;
+          if (done || Date.now() > deadline) {
+            clearInterval(watch);
+            clearInterval(poll);
+            document.cookie = COOKIE + '=; Max-Age=0; path=/';
+            if (done) {
+              link.style.setProperty('--dl-pct', '100%');
+              link.innerHTML = '<i class="fa-solid fa-check me-1" aria-hidden="true"></i>ไฟล์พร้อมแล้ว';
+              setTimeout(restore, 1500);
+            } else {
+              restore();
+              alert('สร้างไฟล์ใช้เวลานานผิดปกติ ลองใหม่อีกครั้ง');
+            }
+          }
+        }, 400);
+      });
+    });
+  })();
+</script>

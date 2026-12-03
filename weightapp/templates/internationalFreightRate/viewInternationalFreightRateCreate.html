@@ -256,6 +256,12 @@
         <div class="card-header d-flex justify-content-between align-items-center">
           <h5 class="card-title mb-0">ทีมขนส่ง</h5>
           <div class="d-flex gap-2">
+            {% if perms.weightapp.change_carryingweightrate %}
+            <a href="{% url 'settingWeightRange' %}" target="_blank" class="btn btn-outline-primary btn-sm rounded-pill"
+               title="เปิดแท็บใหม่ ข้อมูลที่กรอกค้างไว้ในหน้านี้ไม่หาย">
+              จัดการช่วงน้ำหนัก <i class="fa-solid fa-weight-hanging"></i>
+            </a>
+            {% endif %}
             <button type="button" id="ifr_add_team" class="btn btn-primary btn-sm rounded-pill">
               เพิ่มทีม <i class="fa-solid fa-circle-plus"></i>
             </button>
@@ -347,6 +353,7 @@
 <script>
   const IFR_CSRF = "{{ csrf_token }}";
   const IFR_LIST_URL = "{% url 'viewInternationalFreightRate' %}";
+  const IFR_WEIGHT_CARRIED_URL = "{% url 'weightRangeChoices' %}";
   const IFR_TEAM_OPTIONS_URL = "{% url 'baseCarTeamOptions' %}";
   const IFR_CUSTOMER_OPTIONS_URL = "{% url 'baseCompanyCustomerMapOptions' %}";
 
@@ -364,7 +371,7 @@
   {% endif %}
 
   // [[value, label], ...] จาก CarryingweightTeam.choices
-  const WEIGHT_CARRIED_CHOICES = JSON.parse(
+  let WEIGHT_CARRIED_CHOICES = JSON.parse(
     document.getElementById('ifr_weight_carried_choices').textContent
   );
 
@@ -562,9 +569,12 @@
 
   // [น้ำหนักต่ำสุด, น้ำหนักสูงสุด] ของช่วงที่เลือก ยังไม่เลือกให้อยู่ท้ายสุดของทีม
   const BAND_RANGE = {};
-  WEIGHT_CARRIED_CHOICES.forEach(function (c) {
-    BAND_RANGE[String(c[0])] = [parseFloat(c[3]), parseFloat(c[4])];
-  });
+  function fillBandRange() {
+    WEIGHT_CARRIED_CHOICES.forEach(function (c) {
+      BAND_RANGE[String(c[0])] = [parseFloat(c[3]), parseFloat(c[4])];
+    });
+  }
+  fillBandRange();
 
   function bandSortKey(select) {
     return BAND_RANGE[select.value] || [Infinity, Infinity];
@@ -669,6 +679,28 @@
     });
     return html;
   }
+
+  // กลับมาที่แท็บนี้หลังไปเพิ่ม/แก้ช่วงน้ำหนักในอีกแท็บ : เติมตัวเลือกใหม่ให้เลย ไม่ต้องโหลดหน้า
+  // (โหลดหน้า = ที่กรอกค้างไว้หาย) ค่าที่เลือกไว้แล้วในแต่ละแถวคงเดิม
+  function refreshWeightCarried() {
+    fetch(IFR_WEIGHT_CARRIED_URL, { headers: { 'Accept': 'application/json' } })
+      .then(function (res) { if (!res.ok) throw new Error(res.status); return res.json(); })
+      .then(function (choices) {
+        if (JSON.stringify(choices) === JSON.stringify(WEIGHT_CARRIED_CHOICES)) return;
+        WEIGHT_CARRIED_CHOICES = choices;
+        fillBandRange();
+        document.querySelectorAll('.ifr-weight-carried').forEach(function (select) {
+          const picked = select.value;
+          select.innerHTML = weightCarriedOptionsHtml();
+          select.value = picked;
+          if (select.selectedIndex < 0) select.value = '';   // ช่วงที่เลือกไว้เพิ่งถูกลบ
+        });
+      })
+      .catch(function (err) { console.error(err); });
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) refreshWeightCarried();
+  });
 
   function loadDropdowns() {
     fetch(IFR_CUSTOMER_OPTIONS_URL, { headers: { 'Accept': 'application/json' } })
@@ -783,9 +815,11 @@
                 '<option value="cash">เงินสด</option>' +
                 '<option value="credit">เครดิต</option>' +
               '</select>' +
-              '<select class="form-select ifr-credit-days d-none" style="width: 7rem;" title="เครดิตกี่วัน">' +
-                creditDayOptions() +
-              '</select>' +
+              '<div class="input-group ifr-credit-days-box d-none" style="width: 8rem;">' +
+                '<input type="number" min="1" max="365" step="1" inputmode="numeric" ' +
+                       'class="form-control ifr-credit-days" title="เครดิตกี่วัน (1-365)" placeholder="กี่วัน" />' +
+                '<span class="input-group-text px-2">วัน</span>' +
+              '</div>' +
             '</div>') +
           // หมายเหตุเป็นข้อความอิสระ ให้กินที่ที่เหลือของบรรทัด
           bandField('col-12 col-md', 'หมายเหตุ', false,
@@ -959,19 +993,12 @@
   // เก็บลง db ช่องเดียวแบบ paytrm ของ Express : null = ยังไม่ระบุ / 0 = เงินสด / 1+ = เครดิตกี่วัน
   // บนหน้าจอแยกเป็นตัวเลือก + ช่องวัน ให้คนกรอกเข้าใจง่าย แล้วค่อยแปลงตอนส่ง
 
-  // จำนวนวันเครดิตให้เลือกจากรายการเท่านั้น (ไม่ให้พิมพ์เอง กันพิมพ์ผิด)
-  // 0 วัน = จ่ายทันที เก็บเป็น 0 ซึ่งในระบบคือ "เงินสด" (โหลดกลับมาจะขึ้นเป็นเงินสด)
-  // รายการอยู่ในฟังก์ชัน (ไม่ใช่ const ข้างนอก) เพราะแถวทีมบางแถวถูกสร้างก่อนสคริปต์วิ่งมาถึงบรรทัดนี้
-  function creditDayOptions() {
-    return '<option value="">เลือกวัน</option>' + [0, 15, 30, 60, 90, 120].map(function (d) {
-      return '<option value="' + d + '">' + d + ' วัน</option>';
-    }).join('');
-  }
-
+  // จำนวนวันเครดิตพิมพ์เองเป็นตัวเลข 1-365 (findRowsCreditWithoutDays ดักค่าผิดก่อนส่ง)
+  // จ่ายทันทีให้เลือก "เงินสด" ซึ่งเก็บเป็น 0 วัน
   function toggleCreditDays(tr) {
     const isCredit = tr.querySelector('.ifr-pay-type').value === 'credit';
     const days = tr.querySelector('.ifr-credit-days');
-    days.classList.toggle('d-none', !isCredit);
+    tr.querySelector('.ifr-credit-days-box').classList.toggle('d-none', !isCredit);
     if (!isCredit) days.value = '';
   }
 
@@ -987,15 +1014,7 @@
     }
     toggleCreditDays(tr);
     if (type.value === 'credit') {
-      // ค่าเก่าที่เคยพิมพ์เองและไม่อยู่ในรายการ (เช่น 45) : เพิ่มเป็นตัวเลือกให้แถวนั้น ค่าเดิมจะได้ไม่หาย
-      const value = String(Number(creditDays));
-      if (![...days.options].some(function (o) { return o.value === value; })) {
-        const opt = document.createElement('option');
-        opt.value = value;
-        opt.textContent = value + ' วัน';
-        days.appendChild(opt);
-      }
-      days.value = value;
+      days.value = String(Number(creditDays));
     }
   }
 

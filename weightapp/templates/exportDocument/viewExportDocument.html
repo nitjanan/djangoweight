@@ -665,6 +665,33 @@
         </div>
         {% endif %}
 
+        {% comment %}
+          ทีมรถร่วม แต่ประเภทการบรรทุกเป็น "รับเอง" บนเส้นทางที่มีใบราคา : น่าจะกดผิดที่ตาชั่ง (ดู EXPORT_DOC_SELF_PICKUP)
+          ไม่นับในรายงานตามกติกาเดิม แค่เตือนให้เห็น ไม่บล็อกการอนุมัติ / การออกไฟล์
+        {% endcomment %}
+        {% if summary.self_pickup_count %}
+        <div class="ifr-issue ifr-issue-warn mb-3">
+          <div class="ifr-issue-num">{{ summary.self_pickup_count|intcomma }} เที่ยว</div>
+          <div class="ifr-issue-body">
+            <div class="ifr-issue-title">ทีมรถร่วม แต่ประเภทการบรรทุกเป็น "รับเอง" — ไม่นับในรายงาน</div>
+            <div class="ifr-issue-text">
+              ใบชั่งมีทีมรถร่วม และเส้นทางมีใบราคาแล้ว แต่ตาชั่งบันทึกว่า "รับเอง" เที่ยวเหล่านี้จึงไม่อยู่ในไฟล์ และไม่ได้คิดเงิน<br />
+              <strong>ถ้าเป็นเที่ยวรถร่วมส่งจริง:</strong> แก้ใบชั่งนั้น เลือกการขนส่งเป็น "ส่งให้"
+              แล้วเที่ยวจะกลับเข้ารายงานเอง · ถ้าลูกค้ามารับเองจริง ไม่ต้องทำอะไร
+              <ul class="ifr-missing-list">
+                {% for b in self_pickup_by_bws %}
+                <li>
+                  <span class="fw-semibold">ตาชั่ง {{ b.bws_id }}</span>
+                  <span class="text-muted small">— {{ b.trips|intcomma }} เที่ยว</span>
+                </li>
+                {% endfor %}
+              </ul>
+              <a class="btn btn-sm btn-outline-warning mt-1" href="?{% if problem_query %}{{ problem_query }}&amp;{% endif %}problem=self_pickup#trips">ดูเที่ยวเหล่านี้</a>
+            </div>
+          </div>
+        </div>
+        {% endif %}
+
         {% if rate_stats.wc_filled == rate_stats.wc_total and not summary.no_team_count and not rate_stats.fuel_missing.trips %}
         <div class="d-flex align-items-center gap-2">
           <span class="ifr-health-icon text-success"><i class="bi bi-check-circle-fill"></i></span>
@@ -950,7 +977,7 @@
             </thead>
             <tbody>
               {% for r in rows %}
-              <tr class="{% if r.is_cancel %}trip-cancel{% endif %} {% if r.carry_empty %}trip-carry-empty{% endif %}">
+              <tr class="{% if r.is_cancel %}trip-cancel{% endif %} {% if r.carry_empty or r.self_pickup %}trip-carry-empty{% endif %}">
                 <td>
                   <span class="badge {% if r.case == '1' %}bg-primary{% else %}bg-secondary{% endif %}"
                         title="{{ r.case_label }}">{{ r.case_label }}</span>
@@ -985,7 +1012,7 @@
                 {% endif %}
                 <td>{{ r.weight_id }}</td>
                 <td>
-                  {% if r.carry_empty %}<span class="badge bg-warning text-dark">{{ r.carry_type }}</span>{% else %}{{ r.carry_type }}{% endif %}
+                  {% if r.carry_empty or r.self_pickup %}<span class="badge bg-warning text-dark">{{ r.carry_type }}</span>{% else %}{{ r.carry_type }}{% endif %}
                 </td>
               </tr>
               {% empty %}

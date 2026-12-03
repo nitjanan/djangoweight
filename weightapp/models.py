@@ -2104,7 +2104,9 @@ class ExportDocumentPayerAllocation(models.Model):
     """
     id = models.AutoField(primary_key=True)
     month = models.DateField(verbose_name="เดือน (วันที่ 1)")
-    company = models.ForeignKey(BaseCompany, on_delete=models.CASCADE,
+    # db_constraint=False : company_id เก็บนามที่ใส่ตายตัว (id ติดลบ ไม่มีแถวใน base_comp) ได้ด้วย
+    # ดู EXPORT_DOC_EXTRA_PAYERS ใน views.py · โค้ดใช้แค่ company_id ห้ามอ่าน .company ของแถวพวกนั้น
+    company = models.ForeignKey(BaseCompany, on_delete=models.CASCADE, db_constraint=False,
                                 related_name='export_payer_allocations', verbose_name="นามที่จ่าย")
     stone_type_name = models.CharField(max_length=255, blank=True, default='', verbose_name="ชนิดหิน")
     tons = models.DecimalField(max_digits=12, decimal_places=3, verbose_name="ตันที่รับผิดชอบ")
@@ -2139,7 +2141,9 @@ class ExportDocumentPayerRowAllocation(models.Model):
     stone_type_name = models.CharField(max_length=255, blank=True, default='', verbose_name="ชนิดหิน")
     weight_carried = models.CharField(max_length=255, blank=True, default='', verbose_name="ช่วงน้ำหนักที่แบก")
     team = models.CharField(max_length=255, blank=True, default='', verbose_name="ทีม")
-    company = models.ForeignKey(BaseCompany, on_delete=models.CASCADE,
+    # db_constraint=False : company_id เก็บนามที่ใส่ตายตัว (id ติดลบ ไม่มีแถวใน base_comp) ได้ด้วย
+    # ดู EXPORT_DOC_EXTRA_PAYERS ใน views.py · โค้ดใช้แค่ company_id ห้ามอ่าน .company ของแถวพวกนั้น
+    company = models.ForeignKey(BaseCompany, on_delete=models.CASCADE, db_constraint=False,
                                 related_name='export_payer_row_allocations', verbose_name="นามที่จ่าย")
     tons = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True,
                                verbose_name="ตันที่รับ (ว่าง = ทั้งแถว)")
@@ -2155,6 +2159,32 @@ class ExportDocumentPayerRowAllocation(models.Model):
 
     def __str__(self):
         return '%s %s %s %s' % (self.month, self.team, self.company_id, self.tons)
+
+
+class ExportDocumentPayerCardSet(models.Model):
+    """การ์ดของหน้า "แบ่งนามแบบการ์ด" ที่บันทึกไว้ของเดือนหนึ่ง (1 เดือน = 1 ชุด) ไว้เปิดกลับมาแก้ต่อ
+
+    ผลการแบ่งจริงที่ใช้ออกไฟล์อยู่ใน ExportDocumentPayerRowAllocation · ตารางนี้เก็บแค่สิ่งที่ผู้ใช้กรอก
+    data = {'basis': 'origin' | 'dest' | 'pay',
+            'cards': [{'origin': ต้นทาง,
+                       'lines': [{'payer': id นาม (str), 'kind': tons/all/rest, 'tons': str, 'stones': [ชื่อหิน]}],
+                       'pins': [[ปลายทาง, สินค้า (หิน+ช่วงน้ำหนัก), ทีม, ลำดับบรรทัดนาม]]}]}
+    ทีมที่ติ๊กเก็บเป็นชื่อ ไม่ใช่ลำดับแถว ข้อมูลเดือนนั้นเปลี่ยนทีหลังติ๊กก็ไม่เพี้ยน (ทีมที่หายไปก็ข้ามไป)
+    """
+    id = models.AutoField(primary_key=True)
+    month = models.DateField(unique=True, verbose_name="เดือน (วันที่ 1)")
+    data = models.JSONField(default=dict, verbose_name="การ์ด")
+    updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True,
+                                   related_name='export_payer_card_sets', verbose_name="แก้ไขโดย")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="แก้ไขเมื่อ")
+
+    class Meta:
+        db_table = 'export_document_payer_card_set'
+        verbose_name = 'การ์ดแบ่งนามที่บันทึกไว้'
+        verbose_name_plural = 'การ์ดแบ่งนามที่บันทึกไว้'
+
+    def __str__(self):
+        return '%s (%d การ์ด)' % (self.month, len((self.data or {}).get('cards') or []))
 
 
 class WeightMirror(models.Model):

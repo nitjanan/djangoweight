@@ -1,7 +1,7 @@
 from django.contrib import admin
 from import_export.admin import ImportExportModelAdmin
 from import_export import fields, resources
-from import_export.widgets import ForeignKeyWidget
+from import_export.widgets import ForeignKeyWidget, ManyToManyWidget
 from weightapp.models import BaseWeightType, BaseWeightStation, BaseVatType, BaseLineType, BaseLossType, BaseMill, BaseJobType, BaseCustomer, BaseStoneType, BaseTimeEstimate, BaseSite, BaseStoneColor, Weight, WeightHistory, BaseCarRegistration, BaseDriver, BaseScoop, BaseCarryType, BaseTransport, BaseCarTeam, BaseCar, BaseFertilizer, BaseCustomerSite, BaseCompany, BaseAffiliatedCompany,UserScale, BaseMachineType, BaseVisible, UserProfile, BaseSEC, SetWeightOY, ProductionGoal, Production, ProductionLossItem, StoneEstimate, StoneEstimateItem, SetCompStone, SetPatternCode, BaseStockSource, Stock, StockStone, StockStoneItem, SetLineMessaging, GasPrice, BaseMillSource, BaseSiteStore, BaseBusiness, PortStock, PortStockStone, PortStockStoneItem, BaseWeightRange, LoadingRate, LoadingRateLoc, LoadingRateItem, BaseAPI, DeliveryOrder, WeightDelivery, AppRelease, AppReleaseTargetStation, ClientUpdateLog, BaseCompanyMapBaseCustomer, BaseCompanyMapCustomerAlias, InternationalFreightRate, InternationalFreightRateFuelPrice, InternationalFreightRateTeam, CarryingweightRate
 from weightapp.models import hash_password_sha1
 from django.forms import CheckboxSelectMultiple, MultipleChoiceField, widgets
@@ -9,7 +9,9 @@ from django import forms
 from django.db.models.fields.related import ManyToManyField
 from django.db import models
 from django.utils.html import format_html, format_html_join
-from django.contrib.auth.models import User
+from django.contrib.auth.models import User, Group
+from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
+from django.contrib.auth.hashers import identify_hasher
 from django.contrib.admin.views.autocomplete import AutocompleteJsonView
 
 
@@ -41,6 +43,66 @@ class UserFullNameFieldMixin:
         if formfield is not None and db_field.remote_field.model is User:
             formfield.label_from_instance = user_full_name
         return formfield
+
+
+class UserResource(resources.ModelResource):
+    # กลุ่มสิทธิ์ใช้ชื่อกลุ่ม (คั่นด้วย ,) แทน id เพื่อให้อ่าน/แก้ในไฟล์ได้ง่าย
+    groups = fields.Field(
+        attribute='groups',
+        column_name='groups',
+        widget=ManyToManyWidget(Group, field='name'),
+    )
+
+    class Meta:
+        model = User
+        # password: import ได้อย่างเดียว ตอน export จะเป็นช่องว่างเสมอ (ไม่ให้ hash หลุดออกไปในไฟล์)
+        fields = ('id', 'username', 'password', 'first_name', 'last_name', 'email',
+                  'is_active', 'is_staff', 'is_superuser', 'groups',
+                  'last_login', 'date_joined')
+        export_order = fields
+        skip_unchanged = True
+        report_skipped = True
+
+    def dehydrate_password(self, user):
+        # ทั้งไฟล์ export และหน้าพรีวิวตอน import ไม่แสดงรหัสผ่าน
+        return ''
+
+    def import_field(self, field, obj, data, is_m2m=False, **kwargs):
+        if field.attribute != 'password':
+            return super().import_field(field, obj, data, is_m2m, **kwargs)
+        raw = data.get(field.column_name)
+        raw = '' if raw is None else str(raw).strip()
+        if not raw:
+            # ช่องว่าง = คงรหัสผ่านเดิมไว้
+            return
+        try:
+            # ถ้าเป็น hash ของ Django อยู่แล้ว (เช่น ย้ายผู้ใช้มาจากอีกเครื่อง) เก็บตามนั้นเลย
+            identify_hasher(raw)
+            obj.password = raw
+        except ValueError:
+            # ถ้าเป็นรหัสผ่านตัวอักษรธรรมดา ให้ hash ก่อนบันทึก
+            obj.set_password(raw)
+
+    def before_save_instance(self, instance, using_transactions, dry_run):
+        # ผู้ใช้ใหม่ที่ไม่ได้ใส่ password มา ให้ตั้งเป็นใช้งานไม่ได้ไว้ก่อน แล้วค่อยตั้งรหัสผ่านในหน้า admin
+        if not instance.password:
+            instance.set_unusable_password()
+
+
+class UserImportExportAdmin(ImportExportModelAdmin, DjangoUserAdmin):
+    resource_class = UserResource
+
+    # import ตั้งค่า is_superuser / is_staff / groups ได้ จึงจำกัดให้เฉพาะ superuser
+    # (ค่าเริ่มต้นของ import_export 2.6.1 ให้ staff ทุกคน import ได้ ซึ่งจะยกระดับสิทธิ์ตัวเองได้)
+    def has_import_permission(self, request):
+        return request.user.is_superuser
+
+    def has_export_permission(self, request):
+        return request.user.is_superuser
+
+
+admin.site.unregister(User)
+admin.site.register(User, UserImportExportAdmin)
 
 # Register your models here.
 class BaseVatTypeAdmin(ImportExportModelAdmin, admin.ModelAdmin):

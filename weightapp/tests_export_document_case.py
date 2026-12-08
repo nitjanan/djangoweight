@@ -160,6 +160,29 @@ class ExportDocumentCaseTests(TestCase):
         self.assertIn('name="case"', html)
         self.assertIn('<option value="%s" selected>' % OTHER, html)
 
+    @override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+    def test_mine_summary_button_waits_for_cover_numbers(self):
+        """กรอก "ที่" ใบปะหน้าก่อน แล้วค่อยโหลดใบสรุป : ปุ่มปิดจนกว่าบันทึก "ที่" ครบทุกใบ (วันที่ไม่บังคับ)"""
+        user = User.objects.create_user('acc', 'acc@t.com', 'pw12345!')
+        UserProfile.objects.create(user=user)
+        self.client.force_login(user)
+        session = self.client.session
+        session['company_code'] = 'SLC'
+        session.save()
+        page = self.client.get('/exportDocument/', {'month': '2026-08'})
+        covers = page.context['cover_rows']
+        self.assertTrue(covers)
+        self.assertEqual(page.context['cover_missing_no'], len(covers))
+        self.assertIn('mine-summary-btn disabled', page.content.decode('utf-8'))
+        data = {'month': '2026-08', 'back': 'month=2026-08'}
+        for i, c in enumerate(covers):
+            data.update({'cover-origin-%d' % i: c['origin'], 'cover-dest-%d' % i: c['destination'],
+                         'cover-no-%d' % i: 'SLC.06-%03d/2569' % i, 'cover-date-%d' % i: ''})
+        self.client.post('/exportDocument/mineSummary/covers/', data)
+        page = self.client.get('/exportDocument/', {'month': '2026-08'})
+        self.assertEqual(page.context['cover_missing_no'], 0)
+        self.assertNotIn('mine-summary-btn disabled', page.content.decode('utf-8'))
+
     def test_port_tab_sees_trips_weighed_at_its_station(self):
         """แท็บท่าเรือเรา = ที่ชั่งที่ท่าเรือนั้น ทุกต้นทาง (ถ้ากรองด้วยต้นทาง แท็บท่าเรือจะว่างเสมอ)"""
         qs, filters, _ = self.querySetTab('STPS', month='2026-08')
@@ -1107,13 +1130,62 @@ class MineSummaryTests(SimpleTestCase):
         plan = mock.patch.object(views, '_exportDocumentRatePlan', return_value=([], {}, {}))
         fuel = mock.patch.object(views, '_exportDocumentFuelRefills', return_value=([], {}))
         price = mock.patch.object(views, '_exportDocumentAssignMonthlyFuelPrice', return_value={})
-        with scope, rows, plan, fuel, price:
+        covers = mock.patch.object(views, '_mineSummaryCovers', return_value={})
+        with scope, rows, plan, fuel, price, covers:
             response = views.exportExcelMineSummary(self.request('/exportDocument/mineSummary/', {}))
         self.assertEqual(response.status_code, 200)
         self.assertIn('mine_summary_ROI_2026-10.xlsx', response['Content-Disposition'])
         wb = openpyxl.load_workbook(BytesIO(response.content))
         self.assertEqual(len(wb.sheetnames), 9)
         self.assertIn('ตุลาคม 2569', wb['สารบัญ']['A1'].value)
+
+
+class MineSummaryCoverNumberTests(TestCase):
+    """ที่ / วันที่ ของใบปะหน้า : หน้าเหมืองบันทึกไว้รายเดือน (1 ใบปะหน้า = 1 เลข) ออกไฟล์แล้วขึ้นในใบปะหน้า"""
+
+    def setUp(self):
+        from weightapp.models import ExportDocumentCoverNumber
+        self.model = ExportDocumentCoverNumber
+        self.user = User.objects.create_user('cover', password='x')
+        self.client.force_login(self.user)
+        session = self.client.session
+        session['company_code'] = 'SLC'
+        session.save()
+
+    def post(self, month='2026-11', **covers):
+        data = {'month': month, 'back': 'month=%s' % month}
+        for i, ((origin, dest), (no, day)) in enumerate(covers.get('items', [])):
+            data.update({'cover-origin-%d' % i: origin, 'cover-dest-%d' % i: dest,
+                         'cover-no-%d' % i: no, 'cover-date-%d' % i: day})
+        return self.client.post('/exportDocument/mineSummary/covers/', data)
+
+    def test_save_edit_and_keep_per_month(self):
+        response = self.post(items=[(('เหมือง ก', 'ท่า X'), ('SLC.06-033/2569', '2026-12-07')),
+                                    (('เหมือง ก', 'ท่า Y'), ('SLC.06-034/2569', ''))])
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/exportDocument/?month=2026-11#mine-covers', response['Location'])
+        saved = {(c.origin, c.destination): (c.doc_no, c.doc_date, c.updated_by_id) for c in self.model.objects.all()}
+        self.assertEqual(saved, {('เหมือง ก', 'ท่า X'): ('SLC.06-033/2569', date(2026, 12, 7), self.user.id),
+                                 ('เหมือง ก', 'ท่า Y'): ('SLC.06-034/2569', None, self.user.id)})
+        # แก้ทับ : เดือนเดิมแถวเดิม · เดือนอื่นแยกกัน
+        self.post(items=[(('เหมือง ก', 'ท่า X'), ('SLC.06-040/2569', '2026-12-08'))])
+        self.post(month='2026-12', items=[(('เหมือง ก', 'ท่า X'), ('SLC.07-001/2569', ''))])
+        self.assertEqual(self.model.objects.count(), 3)
+        self.assertEqual(self.model.objects.get(month=date(2026, 11, 1), destination='ท่า X').doc_no, 'SLC.06-040/2569')
+        # วันที่เพี้ยน = ไม่บันทึกอะไรเลย
+        self.post(items=[(('เหมือง ก', 'ท่า X'), ('X', 'วันที่ผิด'))])
+        self.assertEqual(self.model.objects.get(month=date(2026, 11, 1), destination='ท่า X').doc_no, 'SLC.06-040/2569')
+
+    def test_cover_sheet_shows_saved_number_and_date(self):
+        rows = MineSummaryTests.rated(self, [MineSummaryTests.row(self, 1),
+                                             MineSummaryTests.row(self, 2, destination='ท่า Y')])
+        self.post(items=[(('เหมือง ก', 'ท่า X'), ('SLC.06-033/2569', '2026-12-07'))])
+        wb = views._mineSummaryWorkbook(rows, 'พฤศจิกายน 2569',
+                                        views._mineSummaryCovers('2026-11'))
+        self.assertEqual((wb['ปะหน้า เหมือง ก-ท่า X']['A5'].value, wb['ปะหน้า เหมือง ก-ท่า X']['D6'].value),
+                         ('ที่ SLC.06-033/2569', 'วันที่ 7 ธันวาคม 2569'))
+        self.assertTrue(wb['ปะหน้า เหมือง ก-ท่า Y']['A5'].value.startswith('ที่ ....'))   # ยังไม่กรอก = เว้นจุด
+        self.assertEqual(views._mineSummaryCovers(''), {})
 
 
 class ExportDocumentDayRangesTests(TestCase):

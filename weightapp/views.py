@@ -4,7 +4,7 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.views.decorators.cache import cache_page
-from weightapp.models import Weight, Production, BaseLossType, ProductionLossItem, BaseMill, BaseLineType, ProductionGoal, StoneEstimate, StoneEstimateItem, BaseStoneType, BaseTimeEstimate, BaseCustomer, BaseSite, WeightHistory, BaseTransport, BaseCar, BaseScoop, BaseCarTeam, BaseCar, BaseDriver, BaseCarRegistration, BaseJobType, BaseCustomerSite, UserScale, BaseMachineType, BaseCompany, UserProfile, BaseSEC, SetWeightOY, SetCompStone, SetPatternCode, Stock, StockStone, StockStoneItem, BaseStockSource, ApproveWeight, SetLineMessaging, GasPrice, BaseSiteStore, PortStock, PortStockStone, PortStockStoneItem, ProductionMachineItem, BaseWeightRange, LoadingRate, LoadingRateLoc, LoadingRateItem, WeightDelivery, BaseWeightStation, DeliveryOrder, BaseAPI, AppRelease, ClientUpdateLog, BaseCompanyMapBaseCustomer , InternationalFreightRate, InternationalFreightRateTeam, InternationalFreightRateFuelPrice, CarryingweightRate, InternationalFreightRateStatus, INTERNATIONAL_FREIGHT_RATE_FIRST_DATE, InternationalFreightRateApproval, ExOEINVH, ExOEINVD, ExpressFuelBillLine, ExpressFuelBillSync, BaseCompanyMapCustomerAlias, EXPORT_DOC_OWN_PORT_CUSTOMERS_CACHE_KEY, ExportDocumentDayApproval, ExportDocumentPayerAllocation, ExportDocumentPayerRowAllocation, ExportDocumentPayerCardSet
+from weightapp.models import Weight, Production, BaseLossType, ProductionLossItem, BaseMill, BaseLineType, ProductionGoal, StoneEstimate, StoneEstimateItem, BaseStoneType, BaseTimeEstimate, BaseCustomer, BaseSite, WeightHistory, BaseTransport, BaseCar, BaseScoop, BaseCarTeam, BaseCar, BaseDriver, BaseCarRegistration, BaseJobType, BaseCustomerSite, UserScale, BaseMachineType, BaseCompany, UserProfile, BaseSEC, SetWeightOY, SetCompStone, SetPatternCode, Stock, StockStone, StockStoneItem, BaseStockSource, ApproveWeight, SetLineMessaging, GasPrice, BaseSiteStore, PortStock, PortStockStone, PortStockStoneItem, ProductionMachineItem, BaseWeightRange, LoadingRate, LoadingRateLoc, LoadingRateItem, WeightDelivery, BaseWeightStation, DeliveryOrder, BaseAPI, AppRelease, ClientUpdateLog, BaseCompanyMapBaseCustomer , InternationalFreightRate, InternationalFreightRateTeam, InternationalFreightRateFuelPrice, CarryingweightRate, InternationalFreightRateStatus, INTERNATIONAL_FREIGHT_RATE_FIRST_DATE, InternationalFreightRateApproval, ExOEINVH, ExOEINVD, ExpressFuelBillLine, ExpressFuelBillSync, BaseCompanyMapCustomerAlias, EXPORT_DOC_OWN_PORT_CUSTOMERS_CACHE_KEY, ExportDocumentDayApproval, ExportDocumentPayerAllocation, ExportDocumentPayerRowAllocation, ExportDocumentPayerCardSet, ExportDocumentCoverNumber
 from django.db.models import Sum, Q, Max, Min, Value
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from django.views.decorators.cache import cache_control
@@ -14538,6 +14538,15 @@ def viewExportDocument(request):
     # ?route= : กรองตารางรายเที่ยวเหลือคู่ต้นทาง -> ปลายทางเดียว (กดจากตารางสรุปของหน้าเหมือง)
     # ใช้กับเที่ยวในรายงานเท่านั้น กล่องเทา / ประเภทการบรรทุกว่าง ไม่มีคีย์เส้นทางให้เทียบ
     route_summary, route_totals = _exportDocumentRouteSummary(all_rows)
+    # ใบปะหน้าของเดือนนี้ (ต้นทาง -> ปลายทาง ชุดเดียวกับในไฟล์ใบสรุปหน้าเหมือง) + ที่ / วันที่ ที่บันทึกไว้
+    cover_rows = []
+    if selected_month:
+        saved_covers = _mineSummaryCovers(selected_month)
+        for pair in sorted({(r['origin'] or '-', r['destination'] or '-') for r in all_rows}, key=lambda p: (str(p[0]), str(p[1]))):
+            saved = saved_covers.get(pair)
+            cover_rows.append({'origin': pair[0], 'destination': pair[1],
+                               'doc_no': saved.doc_no if saved else '',
+                               'doc_date': saved.doc_date.isoformat() if saved and saved.doc_date else ''})
     selected_route = request.GET.get('route') or ''
     route_label = ''
     if selected_route and problem not in EXPORT_DOC_OUTSIDE_PROBLEMS:
@@ -14630,6 +14639,9 @@ def viewExportDocument(request):
         'route_query': route_query.urlencode(),
         'route_summary': route_summary,
         'route_totals': route_totals,
+        'cover_rows': cover_rows,
+        'cover_filled': sum(1 for c in cover_rows if c['doc_no']),
+        'cover_missing_no': sum(1 for c in cover_rows if not c['doc_no']),
         'selected_route': selected_route,
         'route_label': route_label,
         'selected_origin': selected_origin,
@@ -16359,16 +16371,31 @@ def _mineSummaryWriteTripSheet(worksheet, origin, destination, trips, table_name
     return last_row
 
 
-def _mineSummaryWriteCover(worksheet, origin, destination, trips, month_label, trip_sheet, last_row):
+def _mineSummaryThaiDate(value):
+    """date -> '7 ธันวาคม 2569' (แบบที่หน้าเหมืองเขียนในใบปะหน้า)"""
+    return '%d %s %d' % (value.day, EXPORT_DOC_THAI_MONTHS[value.month - 1], value.year + 543)
+
+
+def _mineSummaryCovers(selected_month):
+    """เลขที่ / วันที่ใบปะหน้าที่บันทึกไว้ของเดือน -> {(ต้นทาง, ปลายทาง): ExportDocumentCoverNumber}"""
+    if not selected_month:
+        return {}
+    return {(c.origin, c.destination): c for c in ExportDocumentCoverNumber.objects.filter(
+        month=_exportDocumentMonthStart(selected_month))}
+
+
+def _mineSummaryWriteCover(worksheet, origin, destination, trips, month_label, trip_sheet, last_row, saved=None):
     """ใบปะหน้าของคู่หนึ่ง : บันทึกถึงผู้อำนวยการฝ่ายผลิต (ตามใบปะหน้าของตัวอย่าง)
-    เลขที่หนังสือ / วันที่ / ผู้ลงนาม / สำเนาเรียน เว้นให้หน้างานกรอกเอง"""
+    ที่ / วันที่ : ที่หน้าเหมืองบันทึกไว้บนเว็บ (saved = ExportDocumentCoverNumber) · ยังไม่บันทึก = เว้นจุดไว้เขียนเอง
+    ผู้ลงนาม / สำเนาเรียน เว้นให้หน้างานกรอกเองใน Excel"""
     # A ชื่อ / B น้ำหนักที่แบก / C เที่ยว / D-G น้ำหนัก
     for col, width in enumerate((28.3, 14, 9, 15.3, 16, 14, 15.7), start=1):
         worksheet.column_dimensions[get_column_letter(col)].width = width
     products =', '.join(OrderedDict((r['stone'] or '-', None) for r in trips))
     lines = [
-        (5, 1, 'ที่ ........................................'),
-        (6, 4, 'วันที่ ........................................'),
+        (5, 1, 'ที่ %s' % saved.doc_no if saved and saved.doc_no else 'ที่ ........................................'),
+        (6, 4, 'วันที่ %s' % _mineSummaryThaiDate(saved.doc_date) if saved and saved.doc_date
+         else 'วันที่ ........................................'),
         # หัวเรื่องไม่ใส่ชนิดหิน (อยู่ในตารางสรุปแล้ว) : รายงานผลการขนส่ง จาก <เหมือง> ไป<ท่าเรือ>
         (7, 1, 'เรื่อง        รายงานผลการขนส่ง จาก %s ไป%s ประจำเดือน %s' % (origin, destination, month_label)),
         (8, 1, 'เรียน        ผู้อำนวยการฝ่ายผลิตฯ'),
@@ -16488,8 +16515,9 @@ def _mineSummaryWriteOriginSummary(worksheet, origin, pairs, month_label):
     worksheet.sheet_properties.pageSetUpPr.fitToPage = True
 
 
-def _mineSummaryWorkbook(trip_rows, month_label):
+def _mineSummaryWorkbook(trip_rows, month_label, covers=None):
     """ใบสรุปหน้าเหมือง ตามรูปแบบไฟล์ที่หน้างานทำ : สารบัญ -> ต่อเหมือง (สรุป -> ต่อท่า : รายเที่ยว + ใบปะหน้า)
+    covers = _mineSummaryCovers (เลขที่ / วันที่ใบปะหน้าที่บันทึกไว้)
 
     trip_rows มาจาก _exportDocumentRows ที่เติม weight_carried แล้ว (ดู exportExcelMineSummary)
     """
@@ -16517,7 +16545,8 @@ def _mineSummaryWorkbook(trip_rows, month_label):
             trip_ws = workbook.create_sheet(trip_title)
             cover_ws = workbook.create_sheet(cover_title)
             last_row = _mineSummaryWriteTripSheet(trip_ws, origin, destination, trips, 'Trips%d' % table_no)
-            _mineSummaryWriteCover(cover_ws, origin, destination, trips, month_label, trip_title, last_row)
+            _mineSummaryWriteCover(cover_ws, origin, destination, trips, month_label, trip_title, last_row,
+                                   (covers or {}).get((origin, destination)))
             pairs.append((destination, trips, trip_title, last_row))
             listing.append((origin, destination, trips, summary_title, trip_title, cover_title))
         _mineSummaryWriteOriginSummary(summary_ws, origin, pairs, month_label)
@@ -16552,6 +16581,48 @@ def _mineSummaryWorkbook(trip_rows, month_label):
 
 
 @login_required(login_url='login')
+def saveMineSummaryCovers(request):
+    """บันทึก ที่ / วันที่ ของใบปะหน้า (ฟอร์มในหน้า /exportDocument/ ข้อ ④) · บันทึกทับของเดิมของเดือนนั้น
+    ฟอร์ม : month, back (query ของหน้าเดิม), cover-origin-<i>, cover-dest-<i>, cover-no-<i>, cover-date-<i>"""
+    if 'company_code' not in request.session:
+        return redirect('logout')
+    if request.method != 'POST':
+        return redirect('viewExportDocument')
+    back = '%s?%s#mine-covers' % (reverse('viewExportDocument'), request.POST.get('back') or '')
+    try:
+        month_start = _exportDocumentMonthStart(request.POST.get('month') or '')
+    except (ValueError, AttributeError):
+        messages.error(request, 'ยังไม่ได้บันทึก : ต้องเลือกเดือนก่อน')
+        return redirect(back)
+    items, errors = [], []
+    for i in range(500):
+        origin = (request.POST.get('cover-origin-%d' % i) or '').strip()
+        destination = (request.POST.get('cover-dest-%d' % i) or '').strip()
+        if not origin or not destination:
+            break
+        doc_no = (request.POST.get('cover-no-%d' % i) or '').strip()[:100]
+        raw_date = (request.POST.get('cover-date-%d' % i) or '').strip()
+        doc_date = None
+        if raw_date:
+            try:
+                doc_date = datetime.strptime(raw_date, '%Y-%m-%d').date()
+            except ValueError:
+                errors.append('%s -> %s : วันที่ไม่ถูกต้อง' % (origin, destination))
+                continue
+        items.append((origin[:255], destination[:255], doc_no, doc_date))
+    if errors:
+        messages.error(request, 'ยังไม่ได้บันทึก : ' + ' · '.join(errors))
+        return redirect(back)
+    with transaction.atomic():
+        for origin, destination, doc_no, doc_date in items:
+            ExportDocumentCoverNumber.objects.update_or_create(
+                month=month_start, origin=origin, destination=destination,
+                defaults={'doc_no': doc_no, 'doc_date': doc_date, 'updated_by': request.user})
+    messages.success(request, 'บันทึกที่ / วันที่ ใบปะหน้า %d ใบแล้ว ออกไฟล์ใบสรุปหน้าเหมืองแล้วจะขึ้นในใบปะหน้า' % len(items))
+    return redirect(back)
+
+
+@login_required(login_url='login')
 def exportExcelMineSummary(request):
     """ใบสรุปหน้าเหมือง (issue #136) : ตัวกรองชุดเดียวกับหน้า /exportDocument/ (เดือน แท็บ ตาชั่ง ช่วงวันที่ ...)
     ไม่สน ?problem= / ?route= ที่ใช้กรองตารางบนหน้าเว็บ ใบสรุปต้องครบทุกเที่ยวของขอบเขตนั้น
@@ -16577,7 +16648,8 @@ def exportExcelMineSummary(request):
 
     _exportProgressSet(request, 60, 'กำลังทำใบสรุป %s เที่ยว' % len(rows))
     workbook = _mineSummaryWorkbook(
-        rows, _exportDocumentThaiMonth(selected_month) if selected_month else 'ทุกเดือน')
+        rows, _exportDocumentThaiMonth(selected_month) if selected_month else 'ทุกเดือน',
+        _mineSummaryCovers(selected_month))
 
     _exportProgressSet(request, 85, 'กำลังบันทึกไฟล์')
     stream = BytesIO()

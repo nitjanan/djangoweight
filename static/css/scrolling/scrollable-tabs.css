@@ -1,38 +1,83 @@
 
-.wrapper-nav {
-    position:relative;
-    margin:0 auto;
-    overflow:hidden;
-	padding:5px;
-  	height:50px;
+/* แท็บบริษัท: แสดงแถวเดียว ไม่เลื่อนซ้ายขวา แท็บที่เกินความกว้างไปอยู่ใน dropdown "เพิ่มเติม" (company-tabs-overflow.js) */
+.company-tabs-wrapper {
+    padding: 4px 5px 5px;
 }
 
-.list {
-    position:absolute;
-    left:0px;
-    top:0px;
-  	min-width:3500px;
-    margin-top:0px;
+/* แท็บยืดแบ่งเต็มความกว้าง + เส้นบางใต้ทั้งแถว (แท็บที่เลือกใช้เส้นใต้ของธีมเดิม) */
+#myTab.company-tabs {
+    flex-wrap: nowrap;
+    align-items: center;
+    border-bottom: 1px solid #dce3f0;
 }
 
-.list li{
-	display:table-cell;
-    position:relative;
-    text-align:center;
-    cursor:grab;
-    cursor:-webkit-grab;
-    color:#efefef;
-    vertical-align:middle;
+/* grow แต่ไม่ shrink: ให้ JS วัดความกว้างจริงของแท็บได้ว่าล้นหรือไม่ */
+#myTab.company-tabs > .nav-link {
+    flex: 1 0 auto;
+    text-align: center;
+    white-space: nowrap;
 }
 
-.scroller {
-  text-align:center;
-  cursor:pointer;
-  display:none;
-  padding:7px;
-  white-space:no-wrap;
-  vertical-align:middle;
-  background-color:#fff;
+/* ปุ่ม "เพิ่มเติม": ปุ่มกลมมีกรอบ เห็นชัดว่ากดได้ */
+.company-tabs-more {
+    flex: 0 0 auto;
+    margin-left: 8px;
+}
+
+#myTab .company-tabs-more .dropdown-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 5px 14px;
+    font-size: 14px;
+    color: #435ebe;
+    background: #fff;
+    border: 1px solid #c5d1ee;
+    border-radius: 999px;
+}
+
+#myTab .company-tabs-more .dropdown-toggle:hover,
+#myTab .company-tabs-more .dropdown-toggle.show {
+    background: #eef2fc;
+    border-color: #435ebe;
+    text-shadow: none;
+}
+
+/* บริษัทที่เลือกอยู่ใน dropdown: ปุ่มเป็นสีน้ำเงินทึบ */
+#myTab .company-tabs-more .dropdown-toggle.active {
+    background: #435ebe;
+    border-color: #435ebe;
+    color: #fff;
+}
+
+/* ปิดเส้นใต้ของธีมเดิมบนปุ่ม (คืนเป็นลูกศร dropdown ปกติ) */
+#myTab .company-tabs-more .dropdown-toggle.active::after {
+    position: static;
+    width: auto;
+    height: auto;
+    background: none;
+    box-shadow: none;
+}
+
+#myTab .company-tabs-more .dropdown-toggle.active .badge {
+    background: #fff !important;
+    color: #435ebe;
+}
+
+.company-tabs-more .dropdown-menu {
+    max-height: 60vh;
+    overflow-y: auto;
+}
+
+[data-bs-theme="dark"] #myTab.company-tabs {
+    border-bottom-color: #2b2f4a;
+}
+
+[data-bs-theme="dark"] #myTab .company-tabs-more .dropdown-toggle {
+    background: transparent;
+    border-color: #3c4270;
+    color: #c2c2d9;
 }
 
 .pointer {cursor: pointer;}

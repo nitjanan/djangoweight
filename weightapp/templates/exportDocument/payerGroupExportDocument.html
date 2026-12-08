@@ -19,8 +19,19 @@
   .group-product-row td { font-weight: 600; background: rgba(127, 127, 127, .14); }
   .group-product-row td:first-child { padding-left: 1rem; }
   .group-team-row td { font-size: .9rem; }
-  .group-team-row td:first-child { padding-left: 2rem; }
+  /* น้ำหนัก 3 แบบ : ช่องที่ใช้แบ่งนาม (ตัวเลือก "นับตันด้วย") ตัวเข้ม ที่เหลือโชว์ไว้เทียบ */
+  .group-teams .trip-num { padding-left: .4rem; padding-right: .4rem; }
+  .group-teams td.is-basis { font-weight: 700; }
+  .group-team-row td:first-child, .group-elsewhere-row td:first-child { padding-left: 2rem; }
+  .group-elsewhere-row td { font-size: .9rem; }
+  .group-elsewhere-row td .small { opacity: .7; }
+  .ov-stone.is-taken { color: #198754; border-color: rgba(25, 135, 84, .5); }
+  html[data-bs-theme="dark"] .ov-stone.is-taken { color: #5fd39b; }
+  .group-mark .ov-stone { display: block; width: max-content; margin-right: 0; }
+  .group-teams th:first-child { min-width: 12rem; }
   .group-mark { width: 1%; }
+  .group-mark .hl-tag { display: block; width: max-content; }
+  .group-mark .hl-tag + .hl-tag { margin-top: .15rem; }
   /* คอลัมน์ติ๊กของแต่ละนาม (บรรทัด ③) : ติ๊ก = นามนั้นรับทั้งทีม · ไม่ติ๊ก = ระบบแบ่งตามตันให้เอง */
   .group-pin { width: 1%; text-align: center; padding-left: .25rem !important; padding-right: .25rem !important; }
   .group-pin .hl-tag { margin: 0; white-space: nowrap; }
@@ -76,6 +87,8 @@
   .group-line-stones td { padding-top: 0; }
   /* หินของบรรทัดนาม : ตาราง ชื่อหิน | ช่องตัน | ปุ่มที่เหลือ ตรงแนวกันทุกแถว (จอกว้าง = 2 คอลัมน์) */
   .stone-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(25rem, 100%), 1fr)); gap: .35rem 1.5rem; }
+  .route-group + .route-group { margin-top: .6rem; }
+  .route-head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; margin-bottom: .3rem; font-size: .9rem; font-weight: 600; }
   .stone-chip { flex: 0 0 14.5rem; max-width: 100%; margin: 0; cursor: pointer; }
   .stone-chip input { display: none; }
   .stone-chip span { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .2rem .7rem; border: 1px solid rgba(127, 127, 127, .45); border-radius: 1rem; font-size: .85rem; }
@@ -112,7 +125,7 @@
       <div class="col-12 col-md-6 order-md-1 order-last">
         <h3>แบ่งนามที่จ่าย</h3>
         <p class="text-subtitle text-muted mb-0">
-          กด "แบ่งเส้นนี้" ในตารางเส้นทาง (1 เส้นทาง = 1 การ์ด) → ใส่นามกับตันของเส้นนั้น ระบบแบ่งทีมเครดิตน้อยก่อนให้เอง · หรือติ๊กทีมให้นามเอง
+          กด "แบ่งเส้นนี้" ในตารางเส้นทาง (1 ต้นทาง = 1 การ์ด) → ใส่นามกับตันของเส้นนั้น ระบบแบ่งทีมเครดิตน้อยก่อนให้เอง · หรือติ๊กทีมให้นามเอง
         </p>
       </div>
       <div class="col-12 col-md-6 order-md-2 order-first">
@@ -220,8 +233,8 @@
                     {% if st.card %}
                     <a href="#card-{{ st.card }}" class="ov-stone is-taken" title="อยู่การ์ด {{ st.card }}">{{ st.label }} · การ์ด {{ st.card }}</a>
                     {% else %}
-                    <button type="submit" name="action" value="{{ st.add }}" class="ov-stone ov-stone-btn" formaction="#card-last"
-                            title="เพิ่มการ์ดแบ่งนามเฉพาะหินนี้ของเส้นนี้">+ {{ st.label }}</button>
+                    <button type="submit" name="action" value="{{ st.add }}" class="ov-stone ov-stone-btn" formaction="#card-{{ o.card|default:'last' }}"
+                            title="แบ่งนามเฉพาะหินนี้ของเส้นนี้">+ {{ st.label }}</button>
                     {% endif %}
                   {% endfor %}
                 </td>
@@ -233,7 +246,7 @@
                   {% if r.cards %}
                   {% for n in r.cards %}<a href="#card-{{ n }}" class="btn btn-sm btn-outline-secondary me-1">การ์ด {{ n }}</a>{% endfor %}
                   {% else %}
-                  <button type="submit" name="action" value="{{ r.add }}" class="btn btn-sm btn-outline-primary" formaction="#card-last">
+                  <button type="submit" name="action" value="{{ r.add }}" class="btn btn-sm btn-outline-primary" formaction="#card-{{ o.card|default:'last' }}">
                     <i class="fa-solid fa-plus" aria-hidden="true"></i> แบ่งเส้นนี้
                   </button>
                   {% endif %}
@@ -311,8 +324,9 @@
             <h5 class="card-title mb-0 me-2">การ์ด {{ card.number }}</h5>
             <select class="form-select card-origin" name="card-{{ card.index }}-origin" data-card="{{ card.number }}">
               <option value="">— ① เลือกต้นทาง —</option>
-              {% for name in origin_names %}
-              <option value="{{ name }}" {% if name == card.origin %}selected{% endif %}>{{ name|default:"-" }}</option>
+              {% for o in plan.overview %}
+              {# 1 ต้นทาง = 1 การ์ด : ต้นทางที่มีการ์ดแล้วเลือกซ้ำไม่ได้ #}
+              <option value="{{ o.name }}" {% if o.name == card.origin %}selected{% elif o.card %}disabled{% endif %}>{{ o.name|default:"-" }}{% if o.card and o.name != card.origin %} (อยู่การ์ด {{ o.card }} แล้ว){% endif %}</option>
               {% endfor %}
             </select>
             <input type="hidden" name="card-{{ card.index }}-prev" value="{{ card.origin }}">
@@ -321,15 +335,15 @@
             <select class="form-select card-origin card-dest" name="card-{{ card.index }}-dest" data-card="{{ card.number }}"
                     title="เส้นทางที่จะแบ่งนามในการ์ดนี้">
               {% for d in card.dests %}
-              <option value="{{ d }}" {% if d == card.dest %}selected{% endif %}>{{ d|default:"-" }}</option>
+              <option value="{{ d }}" {% if d == card.dest %}selected{% endif %} data-label="{{ d|default:"-" }}"{% if d in card.picked_dests %} data-picked="1"{% endif %}>{{ d|default:"-" }}{% if d in card.picked_dests %} ✓ แบ่งไว้แล้ว{% endif %}</option>
               {% endfor %}
-              <option value="" {% if not card.dest %}selected{% endif %}>ทุกเส้นทางของต้นทางนี้ (แบ่งรวม)</option>
+              <option value="" {% if not card.dest %}selected{% endif %} class="dest-all" data-label="ทุกเส้นทางของต้นทางนี้ (แบ่งรวม)">ทุกเส้นทางของต้นทางนี้ (แบ่งรวม)</option>
             </select>
             <select class="form-select card-origin card-stone" name="card-{{ card.index }}-stone" data-card="{{ card.number }}"
                     title="กรองหิน : การ์ดนี้แบ่งเฉพาะหินที่เลือก">
               <option value="" {% if not card.stone %}selected{% endif %}>ทุกหิน</option>
               {% for st in card.stone_options %}
-              <option value="{{ st }}" {% if st == card.stone %}selected{% endif %}>{{ st|default:"ไม่ระบุหิน" }}</option>
+              <option value="{{ st }}" {% if st == card.stone %}selected{% endif %} data-label="{{ st|default:"ไม่ระบุหิน" }}"{% if st in card.picked_stones %} data-picked="1"{% endif %}>{{ st|default:"ไม่ระบุหิน" }}{% if st in card.picked_stones %} ✓ แบ่งไว้แล้ว{% endif %}</option>
               {% endfor %}
             </select>
             {% endif %}
@@ -337,20 +351,25 @@
             <input type="hidden" name="card-{{ card.index }}-prevstone" value="{{ card.stone }}">
             {# ทีมที่แบ่งหลายนาม : JSON {ทีม: {บรรทัดนาม: ตัน}} ช่องเดียวต่อการ์ด (ช่องกรอกในตารางไม่มี name) #}
             <input type="hidden" class="card-splits" name="splits-{{ card.index }}" value="{{ card.splits_json }}">
+            {# ทีมนอกตัวกรองที่เลือกนามไว้แล้ว : ไม่แสดง แต่ยังนับและบันทึกไปด้วย #}
+            <input type="hidden" name="picks-{{ card.index }}" value="{{ card.picks_json }}">
             <button type="submit" name="action" value="remove-{{ card.index }}" class="btn btn-sm btn-outline-danger ms-auto"
-                    onclick="return confirm('ลบการ์ดนี้ ?');">
+                    onclick="return confirm('ลบการ์ดนี้ ?{% if card.picks %} (รวมทีมนอกตัวกรองที่เลือกนามไว้อีก {{ card.picks|length }} ทีม){% endif %}');">
               <i class="fa-solid fa-trash"></i> ลบการ์ด
             </button>
           </div>
 
           {% if card.origin %}
-          <table class="group-teams mt-3" data-card="{{ card.number }}">
+          <div class="trip-scroll mt-3">
+          <table class="group-teams" data-card="{{ card.number }}">
             <thead>
               <tr>
                 <th>② เส้นทาง / สินค้า / ทีมที่วิ่ง <span class="small fw-normal">(ติ๊กช่องสีด้านขวา = ให้นามนั้นรับทั้งทีม · กด "แบ่ง" หลังชื่อทีม = ทีมเดียวแบ่งหลายนาม)</span></th>
                 <th>เครดิต</th>
                 <th class="trip-num">เที่ยว</th>
-                <th class="trip-num">ตัน</th>
+                <th class="trip-num{% if basis == 'origin' %} is-basis{% endif %}">นน.ต้นทาง</th>
+                <th class="trip-num{% if basis == 'dest' %} is-basis{% endif %}">นน.ปลายทาง</th>
+                <th class="trip-num{% if basis == 'pay' %} is-basis{% endif %}" title="เทียบต้นทางกับปลายทางทีละเที่ยว เอาค่าที่น้อยกว่ามารวมกัน">นน.น้อยสุด</th>
                 {% for line in card.lines %}
                 <th class="group-pin hl-{{ forloop.counter0 }}" data-pin-line="{{ forloop.counter0 }}"
                     title="ติ๊ก = นามนี้รับทั้งทีม · ไม่ติ๊ก = ระบบแบ่งตามตันให้"><span class="hl-tag pin-name">{{ forloop.counter }}.</span></th>
@@ -361,19 +380,21 @@
             {% for route in card.routes %}
             <tbody class="group-route">
               <tr class="group-route-row">
-                <td>{{ route.label }}</td>
-                <td></td>
+                <td colspan="2">{{ route.label }}</td>
                 <td class="trip-num">{{ route.trips|intcomma }}</td>
-                <td class="trip-num">{{ route.tons|floatformat:3|intcomma }}</td>
+                <td class="trip-num{% if basis == 'origin' %} is-basis{% endif %}">{{ route.weights.origin|floatformat:3|intcomma }}</td>
+                <td class="trip-num{% if basis == 'dest' %} is-basis{% endif %}">{{ route.weights.dest|floatformat:3|intcomma }}</td>
+                <td class="trip-num{% if basis == 'pay' %} is-basis{% endif %}">{{ route.weights.pay|floatformat:3|intcomma }}</td>
                 {% for line in card.lines %}<td class="group-pin" data-pin-line="{{ forloop.counter0 }}"></td>{% endfor %}
                 <td class="group-mark"></td>
               </tr>
               {% for product in route.products %}
-              <tr class="group-product-row" data-stone="{{ product.stone }}">
-                <td>{{ product.label }}</td>
-                <td></td>
+              <tr class="group-product-row" data-stone="{{ product.slot }}">
+                <td colspan="2">{{ product.label }}</td>
                 <td class="trip-num">{{ product.trips|intcomma }}</td>
-                <td class="trip-num">{{ product.tons|floatformat:3|intcomma }}</td>
+                <td class="trip-num{% if basis == 'origin' %} is-basis{% endif %}">{{ product.weights.origin|floatformat:3|intcomma }}</td>
+                <td class="trip-num{% if basis == 'dest' %} is-basis{% endif %}">{{ product.weights.dest|floatformat:3|intcomma }}</td>
+                <td class="trip-num{% if basis == 'pay' %} is-basis{% endif %}">{{ product.weights.pay|floatformat:3|intcomma }}</td>
                 {% for line in card.lines %}
                 <td class="group-pin hl-{{ forloop.counter0 }}" data-pin-line="{{ forloop.counter0 }}">
                   <input type="checkbox" class="form-check-input product-pin" value="{{ forloop.counter0 }}" title="ทุกทีมของสินค้านี้ให้นามนี้รับ">
@@ -382,8 +403,8 @@
                 <td class="group-mark"></td>
               </tr>
                 {% for t in product.teams %}
-                <tr class="group-team-row" data-team="{{ t.index }}"
-                    data-stone="{{ product.stone }}" data-credit="{% if t.credit is not None %}{{ t.credit }}{% endif %}">
+                <tr class="group-team-row" data-team="{{ t.index }}" data-dest="{{ route.destination }}"
+                    data-stone="{{ product.slot }}" data-rock="{{ product.stone }}" data-credit="{% if t.credit is not None %}{{ t.credit }}{% endif %}">
                   <td>
                     {{ t.team }}
                     <button type="button" class="btn btn-sm btn-link split-btn"
@@ -391,7 +412,9 @@
                   </td>
                   <td>{{ t.credit_label }}</td>
                   <td class="trip-num">{{ t.trips|intcomma }}</td>
-                  <td class="trip-num">{{ t.tons|floatformat:3|intcomma }}</td>
+                  <td class="trip-num{% if basis == 'origin' %} is-basis{% endif %}">{{ t.weights.origin|floatformat:3|intcomma }}</td>
+                  <td class="trip-num{% if basis == 'dest' %} is-basis{% endif %}">{{ t.weights.dest|floatformat:3|intcomma }}</td>
+                  <td class="trip-num{% if basis == 'pay' %} is-basis{% endif %}">{{ t.weights.pay|floatformat:3|intcomma }}</td>
                   {% for line in card.lines %}
                   <td class="group-pin hl-{{ forloop.counter0 }}" data-pin-line="{{ forloop.counter0 }}">
                     <input type="checkbox" class="form-check-input team-pin" name="pin-{{ card.index }}-{{ t.index }}"
@@ -401,20 +424,37 @@
                   <td class="group-mark"></td>
                 </tr>
                 {% endfor %}
+                {# ทีมที่การ์ดอื่นแบ่งไว้แล้ว : โชว์ให้รู้ว่าอยู่ไหน แก้ที่การ์ดนั้น (ต้องอยู่ท้ายสินค้า JS อ่านแถวทีมต่อกัน) #}
+                {% for t in product.elsewhere %}
+                <tr class="group-elsewhere-row">
+                  <td>{{ t.team }} <span class="small">· แบ่งไว้แล้วในการ์ด {{ t.card }}</span></td>
+                  <td>{{ t.credit_label }}</td>
+                  <td class="trip-num">{{ t.trips|intcomma }}</td>
+                  <td class="trip-num">{{ t.weights.origin|floatformat:3|intcomma }}</td>
+                  <td class="trip-num">{{ t.weights.dest|floatformat:3|intcomma }}</td>
+                  <td class="trip-num">{{ t.weights.pay|floatformat:3|intcomma }}</td>
+                  {% for line in card.lines %}<td class="group-pin" data-pin-line="{{ forloop.counter0 }}"></td>{% endfor %}
+                  <td class="group-mark">
+                    {% for part in t.parts %}<span class="ov-stone is-taken">{{ part.name }} {{ part.tons|floatformat:3|intcomma }}</span>{% endfor %}
+                  </td>
+                </tr>
+                {% endfor %}
               {% endfor %}
             </tbody>
             {% endfor %}
             <tbody>
               <tr class="group-used">
-                <td>รวมต้นทางนี้</td>
-                <td></td>
-                <td class="trip-num">{{ card.used_trips|intcomma }}</td>
-                <td class="trip-num">{{ card.used_tons|floatformat:3|intcomma }}</td>
+                <td colspan="2">รวม</td>
+                <td class="trip-num">{{ card.scope_trips|intcomma }}</td>
+                <td class="trip-num{% if basis == 'origin' %} is-basis{% endif %}">{{ card.scope_weights.origin|floatformat:3|intcomma }}</td>
+                <td class="trip-num{% if basis == 'dest' %} is-basis{% endif %}">{{ card.scope_weights.dest|floatformat:3|intcomma }}</td>
+                <td class="trip-num{% if basis == 'pay' %} is-basis{% endif %}">{{ card.scope_weights.pay|floatformat:3|intcomma }}</td>
                 {% for line in card.lines %}<td class="group-pin" data-pin-line="{{ forloop.counter0 }}"></td>{% endfor %}
                 <td></td>
               </tr>
             </tbody>
           </table>
+          </div>
           {% endif %}
         </div>
 
@@ -423,7 +463,7 @@
           <h6 class="mt-3 mb-1">③ นามที่รับผิดชอบ</h6>
           <p class="small text-muted mb-2">
             กรอกตัน = ระบบติ๊กทีมทั้งทีมให้ใกล้ยอดนั้นที่สุด (เครดิตน้อยก่อน) · กด "ที่เหลือ" = นามนั้นรับทีมที่ยังไม่มีนามทั้งหมด
-            · ติ๊กหินแล้วกรอกตันแยกรายหินได้ (ช่องตันรวมจะรวมให้เอง)
+            · ติ๊กหินแล้วกรอกตันแยกราย{% if card.slot_groups|length > 1 %}เส้นทางและราย{% endif %}หินได้ (ช่องตันรวมจะรวมให้เอง)
             · แก้ได้ที่ช่องสีในตารางทีมด้านบน (ติ๊กที่แถวสินค้า = ทุกทีมของสินค้านั้น) ช่องตันเปลี่ยนตามที่ติ๊ก
           </p>
           <table class="table table-sm table-borderless mb-2 group-line">
@@ -443,7 +483,7 @@
                 <td>
                   {# แบบของบรรทัด : JS ตั้งให้เอง กรอกตัน = ตามตัน · กดปุ่ม "ที่เหลือ" = ที่เหลือ #}
                   <input type="hidden" name="kind-{{ card.index }}-{{ n }}" value="{{ line.kind }}">
-                  <input type="hidden" name="stons-{{ card.index }}-{{ n }}" value="{{ line.stone_tons_json }}">
+                  <input type="hidden" name="stons-{{ card.index }}-{{ n }}" value="{{ line.slots_json|default:'{}' }}">
                   <div class="d-flex gap-1">
                     <input type="text" inputmode="decimal" class="form-control form-control-sm group-tons"
                            name="tons-{{ card.index }}-{{ n }}" value="{{ line.raw_tons }}" placeholder="กรอกตัน"
@@ -462,13 +502,26 @@
               <tr class="group-line-stones">
                 <td></td>
                 <td colspan="4">
+                  {% if card.slot_groups|length > 1 %}
+                  <div class="small text-muted mb-1">เลือกเส้นทาง และหิน (ตันทั้งหมด) <span class="stone-all-note">· ไม่ติ๊กเลย = ทุกเส้นทาง ทุกหิน</span></div>
+                  {% else %}
                   <div class="small text-muted mb-1">หิน (ตันทั้งหมด) <span class="stone-all-note">· ไม่ติ๊กหินเลย = ทุกหิน</span></div>
+                  {% endif %}
+                  {% for g in card.slot_groups %}
+                  <div class="route-group">
+                  {% if card.slot_groups|length > 1 %}
+                  <div class="route-head">
+                    <span>ไป {{ g.destination }} <small class="text-muted">{{ g.total|floatformat:3|intcomma }}</small></span>
+                    <button type="button" class="btn btn-sm btn-outline-primary rest-btn route-rest"
+                            title="รับทุกทีมของเส้นนี้ที่ยังไม่มีนาม">ที่เหลือทั้งเส้น</button>
+                  </div>
+                  {% endif %}
                   <div class="stone-grid">
-                  {% for s in card.stones %}
+                  {% for s in g.slots %}
                   <span class="stone-item">
                   <label class="stone-chip">
                     <input type="checkbox" name="stone-{{ card.index }}-{{ n }}" value="{{ s.name }}"
-                           {% if s.name in line.stones %}checked{% endif %}>
+                           {% if s.name in line.slots %}checked{% endif %}>
                     <span>{{ s.label }} <small>{{ s.total|floatformat:3|intcomma }}</small></span>
                   </label>
                   {# ตันของหินนี้ (โชว์เมื่อติ๊กหิน) : กรอกเลข = ระบบติ๊กทีมของหินนี้ให้ · กด "ที่เหลือ" = รับที่เหลือของหินนี้ #}
@@ -482,6 +535,8 @@
                   </span>
                   {% endfor %}
                   </div>
+                  </div>
+                  {% endfor %}
                 </td>
               </tr>
             </tbody>
@@ -551,9 +606,10 @@
 
       <div class="card group-add">
         <div class="card-body d-flex flex-wrap gap-2">
-          <button type="submit" name="action" value="add" class="btn btn-primary" formaction="#card-last">
+          <button type="submit" name="action" value="add" class="btn btn-primary" formaction="#card-last" {% if not plan.can_add %}disabled{% endif %}>
             <i class="fa-solid fa-plus"></i> เพิ่มการ์ด
           </button>
+          {% if not plan.can_add %}<span class="small text-muted align-self-center">ทุกต้นทางมีการ์ดแล้ว</span>{% endif %}
           {% if plan.cards %}
           <button type="submit" name="action" value="save" class="btn btn-success ms-md-auto" formaction="#export"
                   onclick="return confirm('บันทึกทับการแบ่งนามของเดือน {{ selected_month|escapejs }} ทั้งหมด (เป้า + นามของแถวทีม) ?');">
@@ -573,6 +629,56 @@
       </div>
       {% endfor %}
     {% endif %}
+
+    {% with summary=export_plan.summary %}
+    <div class="card" id="saved-summary">
+      <div class="card-header">
+        <h5 class="card-title mb-0">สรุปการแบ่งนามที่บันทึกไว้</h5>
+        <div class="small text-muted">จากต้นทางไหน ไปปลายทางไหน ให้นามไหนรับกี่ตัน · ไฟล์ด้านล่างออกตามตารางนี้</div>
+      </div>
+      <div class="card-body trip-scroll">
+        {% if summary.origins %}
+        <table class="table table-sm table-bordered trip-table mb-0">
+          <thead>
+            <tr>
+              <th>ต้นทาง</th>
+              <th>ปลายทาง</th>
+              <th>หิน</th>
+              <th>นามที่รับ</th>
+              <th class="trip-num">นน.จ่ายค่าบรรทุก (ตัน)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for o in summary.origins %}
+              {% for r in o.routes %}{% with first_route=forloop.first %}
+                {% for st in r.stones %}{% with first_stone=forloop.first %}
+                  {% for p in st.payers %}
+                  <tr>
+                    {% if forloop.first and first_stone and first_route %}<td rowspan="{{ o.span }}" class="fw-semibold">{{ o.name|default:"-" }}</td>{% endif %}
+                    {% if forloop.first and first_stone %}<td rowspan="{{ r.span }}" style="white-space: normal">{{ r.destination|default:"-" }}</td>{% endif %}
+                    {% if forloop.first %}<td rowspan="{{ st.payers|length }}">{{ st.label }}</td>{% endif %}
+                    <td class="{% if not p.name %}payer-short{% endif %}">{{ p.name|default:"ยังไม่มีนาม" }}</td>
+                    <td class="trip-num {% if not p.name %}payer-short{% endif %}">{{ p.tons|floatformat:3|intcomma }}</td>
+                  </tr>
+                  {% endfor %}
+                {% endwith %}{% endfor %}
+              {% endwith %}{% endfor %}
+            {% endfor %}
+            <tr class="ov-total">
+              <td colspan="4">รวมที่มีนามรับแล้ว</td>
+              <td class="trip-num">{{ summary.tons|floatformat:3|intcomma }}</td>
+            </tr>
+          </tbody>
+        </table>
+        {% else %}
+        <div class="text-muted">เดือนนี้ยังไม่มีการแบ่งนามที่บันทึกไว้</div>
+        {% endif %}
+        {% if summary.left_routes %}
+        <div class="small text-muted mt-2">เส้นที่ยังไม่ได้แบ่งเลยอีก {{ summary.left_routes }} เส้น {{ summary.left_tons|floatformat:3|intcomma }} ตัน (ดูในตารางต้นทางด้านบน)</div>
+        {% endif %}
+      </div>
+    </div>
+    {% endwith %}
 
     <p class="small text-muted mb-1">ปุ่มด้านล่างออกไฟล์ตามที่<strong>บันทึกไว้ล่าสุด</strong> · แก้การ์ดแล้วต้องกดบันทึกก่อน ไฟล์ถึงจะเปลี่ยน</p>
     {% include "exportDocument/_payerExportButtons.html" with plan=export_plan %}
@@ -697,6 +803,10 @@
         } catch (e) { return {}; }
       }
       function slotBox(slot) { return slot.parentElement.querySelector('input[name^="stone-"]'); }
+      function routeSlots(btn) { return Array.prototype.slice.call(btn.closest('.route-group').querySelectorAll('.stone-slot')); }
+      function routeIsRest(btn, m) {
+        return routeSlots(btn).every(function (slot) { return slotBox(slot).checked && m[slot.dataset.stone] === REST; });
+      }
       function writeSlots(row) {
         var m = {};
         row.querySelectorAll('.stone-slot').forEach(function (slot) {
@@ -718,6 +828,7 @@
           input.placeholder = rest ? 'รับที่เหลือ' : 'กรอกตัน';
           if (document.activeElement !== input) { input.value = on && !rest ? (m[slot.dataset.stone] || '') : ''; }
         });
+        row.querySelectorAll('.route-rest').forEach(function (btn) { setPressed(btn, routeIsRest(btn, m)); });
       }
       // แบบของบรรทัด : ติ๊กหิน -> ทุกหินกด "ที่เหลือ" = ที่เหลือ · นอกนั้น = ตามตัน (ช่องตันรวมแก้เองไม่ได้)
       //                ไม่ติ๊กหิน -> กด "ที่เหลือ" ไว้และช่องตันว่าง = ที่เหลือ · นอกนั้น = ตามตัน
@@ -756,7 +867,7 @@
         if (l.stones.length) { return l.stones.indexOf(stone) >= 0 && l.slots[stone] === REST; }
         return l.kind !== 'tons';
       }
-      function teamTons(tr) { return num(tr.cells[3].textContent) || 0; }
+      function teamTons(tr) { return num(tr.querySelector('.is-basis').textContent) || 0; }
       // ทีมที่แบ่งหลายนาม : splits[ทีม][บรรทัด] = ตันที่กรอก · ช่องติ๊กของทีมนั้นซ่อนไว้ ใช้เก็บว่านาม "ที่เหลือ" คนไหนได้ส่วนที่เหลือ
       var splitsInput = card.querySelector('.card-splits');
       var splits = {};
@@ -996,7 +1107,28 @@
         input.classList.toggle('rest-sum', !!on);
         if (on) { input.placeholder = round3(tons).toFixed(3); }
       }
+      // ตัวกรองด้านบน : เส้น / หินที่มีทีมได้นามแล้วมีเครื่องหมาย (ทีมที่เห็นอยู่ดูจากติ๊กจริง · นอกตัวกรอง = data-picked)
+      function paintFilters() {
+        var dests = {}, stones = {};
+        table.querySelectorAll('.group-team-row').forEach(function (tr) {
+          if (tr.querySelector('.team-pin:checked') || isSplit(tr)) { dests[tr.dataset.dest] = stones[tr.dataset.rock] = true; }
+        });
+        var done = 0;
+        var routes = card.querySelectorAll('.card-dest option:not(.dest-all)');
+        function mark(option, on) { option.textContent = option.dataset.label + (on ? ' ✓ แบ่งไว้แล้ว' : ''); }
+        routes.forEach(function (option) {
+          var on = !!(option.dataset.picked || dests[option.value]);
+          if (on) { done++; }
+          mark(option, on);
+        });
+        card.querySelectorAll('.card-stone option[data-label]').forEach(function (option) {
+          mark(option, option.dataset.picked || stones[option.value]);
+        });
+        var all = card.querySelector('.card-dest .dest-all');
+        if (all) { all.textContent = all.dataset.label + (done ? ' ✓ แบ่งไว้แล้ว ' + done + '/' + routes.length + ' เส้น' : ''); }
+      }
       function paintNotes(sums) {
+        paintFilters();
         lineRows.forEach(function (row, n) {
           var note = row.querySelector('.line-note');
           var payer = row.querySelector('select[name^="payer-"]').value;
@@ -1204,6 +1336,26 @@
           clearPins(n, null);
           paintPins();
           fillTons();
+        });
+        // "ที่เหลือทั้งเส้น" : ทุกหินของเส้นนั้นเป็น "ที่เหลือ" · กดซ้ำ = ไม่รับเส้นนั้น
+        row.querySelectorAll('.route-rest').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var m = slotMap(row);
+            var on = !routeIsRest(btn, m);
+            routeSlots(btn).forEach(function (slot) {
+              slotBox(slot).checked = on;
+              if (on) { m[slot.dataset.stone] = REST; } else { delete m[slot.dataset.stone]; }
+              delete targets[n + '|' + slot.dataset.stone];
+              clearPins(n, slot.dataset.stone);
+            });
+            stonsOf(row).value = JSON.stringify(m);
+            if (!tickedStones(row).length) { kindOf(row).value = 'tons'; tons.value = ''; }
+            renderSlots(row);
+            deriveKind(row);
+            paintStones();
+            paintPins();
+            fillTons();
+          });
         });
         // ช่องตันรายหิน : กรอกเลข = ติ๊กทีมของหินนั้นให้ · ลบเลขออก = ไม่รับหินนั้น · ปุ่ม = รับที่เหลือของหินนั้น
         row.querySelectorAll('.stone-slot').forEach(function (slot) {

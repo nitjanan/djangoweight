@@ -17560,6 +17560,41 @@ def _exportDocumentPayerLoad(selected_month):
             list(ExportDocumentPayerRowAllocation.objects.filter(month=month_start)))
 
 
+def _exportDocumentPayerSavedSummary(plan, companies):
+    """สรุปที่บันทึกไว้ : ต้นทาง -> ปลายทาง -> หิน -> นามที่รับ (ตันจ่ายค่าบรรทุก) + ส่วนที่ยังไม่มีนาม
+    เส้นที่ยังไม่ได้แบ่งเลยไม่อยู่ในตาราง นับรวมไว้ที่ left_routes / left_tons · plan = _exportDocumentPayerPlan"""
+    names = {c.id: c.name for c in companies}
+    origins = OrderedDict()
+    left_routes, left_tons, total = 0, Decimal('0'), Decimal('0')
+    for group in plan['groups']:
+        stones = OrderedDict()
+        for product in group['products']:
+            payers = stones.setdefault(product['stone'], {})
+            for row in product['rows']:
+                if row['mode'] == EXPORT_DOC_PAYER_SPLIT:
+                    taken = [(s['company_id'], s['tons']) for s in row['splits'] if s['tons']]
+                else:
+                    taken = [(int(row['mode']), row['tons'])] if row['mode'] else []
+                for payer, tons in taken + ([(None, row['stock'])] if row['stock'] >= EXPORT_DOC_PAYER_TON else []):
+                    payers[payer] = payers.get(payer, Decimal('0')) + tons
+        given = sum((t for p in stones.values() for k, t in p.items() if k is not None), Decimal('0'))
+        if not any(k is not None for p in stones.values() for k in p):
+            left_routes += 1
+            left_tons += sum((t for p in stones.values() for t in p.values()), Decimal('0'))
+            continue
+        total += given
+        origin, destination = group['id']
+        items = [{'label': stone or EXPORT_DOC_PAYER_NO_STONE,
+                  'payers': [{'name': names.get(k), 'tons': payers[k]}
+                             for k in sorted(payers, key=lambda k: (k is None, names.get(k) or ''))]}
+                 for stone, payers in stones.items() if payers]
+        origins.setdefault(origin, []).append({'destination': destination, 'stones': items, 'tons': given,
+                                               'span': sum(len(x['payers']) for x in items)})
+    return {'origins': [{'name': name, 'routes': routes, 'span': sum(r['span'] for r in routes)}
+                        for name, routes in origins.items()],
+            'tons': total, 'left_routes': left_routes, 'left_tons': left_tons}
+
+
 def _exportDocumentPayerNotApproved(rows, filters):
     """จำนวนช่องวัน × ต้นทางที่หน้าเหมืองยังไม่อนุมัติ : เตือนว่ากำลังแบ่งจากข้อมูลที่อาจยังเปลี่ยน"""
     carry_rows = _exportDocumentRows(filters['carry_empty_qs'], filters['own_port_bws'],
@@ -17639,17 +17674,27 @@ EXPORT_DOC_GROUP_BASES = (
 EXPORT_DOC_GROUP_BASIS_FIELD = {'origin': 'origin_weight', 'dest': 'dest_weight', 'pay': 'pay_weight'}
 
 
+def _exportDocumentPayerNewWeights():
+    return {basis: Decimal('0') for basis in EXPORT_DOC_GROUP_BASIS_FIELD}
+
+
+def _exportDocumentPayerAddWeights(target, weights):
+    for basis, tons in weights.items():
+        target[basis] += tons
+
+
 def _exportDocumentPayerOrigins(rows, team_rows, basis):
     """ต้นทาง -> ปลายทาง -> สินค้า หิน(ช่วงน้ำหนัก) -> ทีม แบบชีตสรุปหน้าเหมือง · 1 ทีม = 1 แถวทีมจริง
     ตันตาม basis (ต้นทาง / ปลายทาง / จ่ายค่าบรรทุก) · ทีมในสินค้าเรียงเครดิตน้อยก่อน
+    weights = น้ำหนักรวมครบทั้ง 3 แบบ ไว้โชว์ในตารางการ์ด (ตันที่ใช้แบ่งนาม = weights[basis])
     ทีมมี index ลำดับในต้นทาง ใช้เป็นชื่อช่องติ๊ก use-<การ์ด>-<index> · o['teams'] = ทีมทั้งหมดของต้นทาง"""
-    field = EXPORT_DOC_GROUP_BASIS_FIELD[basis]
-    basis_tons = {}
+    row_weights = {}
     for r in rows:
-        value = r.get(field)
-        if value is not None:
-            key = _exportDocumentPayerRowKey(_exportDocumentPayerRowFields(r))
-            basis_tons[key] = basis_tons.get(key, Decimal('0')) + Decimal(str(value))
+        key = _exportDocumentPayerRowKey(_exportDocumentPayerRowFields(r))
+        weights = row_weights.setdefault(key, _exportDocumentPayerNewWeights())
+        for name, field in EXPORT_DOC_GROUP_BASIS_FIELD.items():
+            if r.get(field) is not None:
+                weights[name] += Decimal(str(r[field]))
     origins = OrderedDict()
     for item in sorted(team_rows, key=lambda i: (i['origin'], i['destination'], i['stone'], i['weight_carried'])):
         o = origins.get(item['origin'])
@@ -17660,20 +17705,24 @@ def _exportDocumentPayerOrigins(rows, team_rows, basis):
         if route is None:
             route = o['routes'][item['destination']] = {
                 'destination': item['destination'], 'label': item['route_label'],
-                'tons': Decimal('0'), 'trips': 0, 'products': OrderedDict()}
+                'tons': Decimal('0'), 'trips': 0, 'weights': _exportDocumentPayerNewWeights(),
+                'products': OrderedDict()}
         pkey = (item['stone'], item['weight_carried'])
         product = route['products'].get(pkey)
         if product is None:
             product = route['products'][pkey] = {
                 'stone': item['stone'], 'label': item['product_label'] or EXPORT_DOC_PAYER_NO_STONE,
-                'tons': Decimal('0'), 'trips': 0, 'teams': []}
-        row = dict(item, basis_tons=basis_tons.get(item['key'], Decimal('0')))
+                'tons': Decimal('0'), 'trips': 0, 'weights': _exportDocumentPayerNewWeights(), 'teams': []}
+        weights = row_weights.get(item['key']) or _exportDocumentPayerNewWeights()
+        row = dict(item, basis_tons=weights[basis])
         team = {'team': item['team'], 'credit': item['credit'], 'credit_label': item['credit_label'],
-                'tons': row['basis_tons'], 'trips': row['trips'], 'rows': [row]}
+                'tons': row['basis_tons'], 'trips': row['trips'], 'weights': weights, 'rows': [row]}
         product['teams'].append(team)
         for target in (product, route, o):
             target['tons'] += row['basis_tons']
             target['trips'] += row['trips']
+        for target in (product, route):
+            _exportDocumentPayerAddWeights(target['weights'], weights)
     for o in origins.values():
         o['routes'] = list(o['routes'].values())
         index = 0
@@ -17689,6 +17738,45 @@ def _exportDocumentPayerOrigins(rows, team_rows, basis):
                     o['teams'].append(team)
                     index += 1
     return origins
+
+
+def _exportDocumentPayerSlot(destination, stone):
+    """ช่องเส้นทาง × หิน ของบรรทัดนาม ในการ์ดที่เห็นหลายเส้นทาง · การ์ดเส้นเดียวใช้ชื่อหินเฉย ๆ"""
+    return '%s||%s' % (destination, stone)
+
+
+def _exportDocumentPayerSlotMatch(slots, destination, stone):
+    """ทีมของเส้น / หินนี้อยู่ในช่องที่บรรทัดนามเลือกไหม (ชื่อหินเฉย ๆ = หินนั้นทุกเส้น)"""
+    return stone in slots or _exportDocumentPayerSlot(destination, stone) in slots
+
+
+def _exportDocumentPayerLineSlots(card, names):
+    """ช่องที่ติ๊กของแต่ละบรรทัดไว้โชว์ (line['slots'] / ['slots_json']) · names {ช่องในการ์ดนี้: หิน}
+    บรรทัดที่เก็บเป็นชื่อหินเฉย ๆ (บันทึกก่อนเลือกเส้นทางได้) แตกเป็นรายเส้นตามทีมที่ติ๊ก"""
+    got = {}   # (บรรทัด, ช่อง) -> ตันของทีมที่ติ๊ก / แบ่งไว้
+    for route in card['routes']:
+        for product in route['products']:
+            for team in product['teams']:
+                parts = dict(team['splits'])
+                if team['pin'] is not None:
+                    parts[team['pin']] = team['tons'] - sum(parts.values(), Decimal('0'))
+                for i, tons in parts.items():
+                    got[(i, product['slot'])] = got.get((i, product['slot']), Decimal('0')) + tons
+    for i, line in enumerate(card['lines']):
+        slots, tons = [], {}
+        for key in line['stones']:
+            value = line['stone_tons'].get(key)
+            mine = [key] if key in names else [s for s, stone in names.items() if stone == key]
+            if len(mine) > 1 and value != EXPORT_DOC_GROUP_KIND_REST:
+                mine = [s for s in mine if got.get((i, s))] or mine
+            for s in mine:
+                slots.append(s)
+                if value and (len(mine) == 1 or value == EXPORT_DOC_GROUP_KIND_REST):
+                    tons[s] = value
+                elif value and got.get((i, s)):
+                    tons[s] = str(got[(i, s)])
+        line['slots'] = slots
+        line['slots_json'] = json.dumps(tons, ensure_ascii=False)
 
 
 def _exportDocumentPayerLineOverlap(a, b):
@@ -17827,7 +17915,8 @@ def _exportDocumentPayerGroupAllocate(group, lines, pins=None, splits=None):
         for i, r in enumerate(rows):
             if need is not None and need < EXPORT_DOC_PAYER_TON:
                 break
-            if done[i] or (stones and r.get('stone') not in stones) or k in ((splits or {}).get(id(r)) or {}):
+            if done[i] or (stones and not _exportDocumentPayerSlotMatch(stones, r.get('destination'), r.get('stone'))) \
+                    or k in ((splits or {}).get(id(r)) or {}):
                 continue
             if left[i] <= 0:
                 # แถวที่ไม่มีน้ำหนักฝั่งนี้เลย : ให้ทั้งแถวกับนามที่กำลังแจกอยู่
@@ -17897,6 +17986,146 @@ def _exportDocumentPayerScopeStones(origins, origin, dest):
     return sorted(stones)
 
 
+def _exportDocumentPayerReadScope(post, n, origins, company_ids, origin, dest, stone):
+    """นาม + ทีมที่ติ๊ก / แบ่ง ของการ์ดที่ n ในฟอร์ม เฉพาะขอบเขต (ต้นทาง, ปลายทาง, หิน) ที่ระบุ"""
+    lines, line_errors = _exportDocumentPayerGroupLines(post, n, company_ids)
+    ticked = set()
+    pins = {}
+    for team in _exportDocumentPayerScopeTeams(origins, origin, dest, stone):
+        ticked.add(team['index'])
+        try:
+            pin = int(post.get('pin-%d-%d' % (n, team['index'])) or '')
+        except ValueError:
+            continue
+        if 0 <= pin < EXPORT_DOC_GROUP_LINES:
+            pins[team['index']] = pin
+    splits = {t: v for t, v in _exportDocumentPayerGroupSplits(post.get('splits-%d' % n)).items() if t in ticked}
+    return {'lines': lines, 'line_errors': line_errors, 'ticked': ticked, 'pins': pins, 'splits': splits}
+
+
+def _exportDocumentPayerCardData(card, origins):
+    """การ์ด 1 ใบ -> dict ที่เก็บได้ (ตัดบรรทัดนามว่าง · ทีมเก็บเป็นชื่อ) รูปแบบเดียวกับ ExportDocumentPayerCardSet"""
+    new_index, lines = {}, []
+    for i, line in enumerate(card['lines']):
+        if line['raw_payer']:
+            new_index[i] = len(lines)
+            lines.append({'payer': line['raw_payer'], 'kind': line['kind'], 'tons': line['raw_tons'],
+                          'stones': list(line['stones']), 'stone_tons': dict(line.get('stone_tons') or {})})
+    pins, splits = [], []
+    for t in _exportDocumentPayerScopeTeams(origins, card['origin'], card['dest'], card['stone']):
+        name = [t['destination'], t['product_label'], t['team']]
+        parts = card['splits'].get(t['index']) or {}
+        pin = card['pins'].get(t['index'])
+        if pin in new_index and pin not in parts:
+            pins.append(name + [new_index[pin]])
+        splits += [name + [new_index[k], str(tons)] for k, tons in sorted(parts.items()) if k in new_index]
+    return {'origin': card['origin'], 'dest': card['dest'], 'stone': card['stone'],
+            'lines': lines, 'pins': pins, 'splits': splits}
+
+
+def _exportDocumentPayerRowOrder(r):
+    """ลำดับแจกแถวทีมให้นาม : เครดิตน้อยก่อน"""
+    return (_exportDocumentCreditSort(r['credit']), r['destination'], r['stone'], r['team'], r['weight_carried'])
+
+
+def _exportDocumentPayerCardPicks(view, origins, scope):
+    """นามที่กรอกในตัวกรองนี้ -> ทีมไหนเป็นของนามไหน {(ต้นทาง, index ทีม): {นาม: ตัน | None = ทั้งทีม}}"""
+    lines = [dict(l, tons=l['tons'] or Decimal('0')) for l in view['lines']]
+    rows, team_of, pins, splits = [], {}, {}, {}
+    for t in _exportDocumentPayerScopeTeams(origins, *scope):
+        row = t['rows'][0]
+        rows.append(row)
+        team_of[id(row)] = t['index']
+        parts = {k: v for k, v in (view['splits'].get(t['index']) or {}).items() if lines[k]['payer'] is not None}
+        pin = view['pins'].get(t['index'])
+        if parts:
+            splits[id(row)] = parts
+        if pin is not None and pin not in parts:
+            pins[id(row)] = pin
+    rows.sort(key=_exportDocumentPayerRowOrder)
+    picks = OrderedDict()
+    basis = {}
+    for row, payer, take in _exportDocumentPayerGroupAllocate({'rows': rows}, lines, pins, splits)[0]:
+        key = (scope[0], team_of[id(row)])
+        basis[key] = row['basis_tons']
+        parts = picks.setdefault(key, OrderedDict())
+        parts[payer] = parts.get(payer, Decimal('0')) + take
+    for key, parts in picks.items():
+        if len(parts) == 1 and abs(basis[key] - sum(parts.values())) < EXPORT_DOC_PAYER_TON:
+            picks[key] = {payer: None for payer in parts}
+    return picks
+
+
+def _exportDocumentPayerPicksCard(picks, origins, scope, companies):
+    """ทีมที่เลือกนามไว้แล้ว เฉพาะที่อยู่ในตัวกรอง scope -> ข้อมูลการ์ด (บรรทัดนาม + ติ๊ก + ตันรายหิน) ให้แก้ต่อได้
+    คืน (ข้อมูลการ์ด, ทีมนอกตัวกรอง) · นามเกินจำนวนบรรทัดที่มี ทีมของนามนั้นค้างอยู่ในส่วนหลัง"""
+    teams = {(scope[0], t['index']): t for t in _exportDocumentPayerScopeTeams(origins, *scope)}
+    payers = [c.id for c in companies if any(c.id in parts for key, parts in picks.items() if key in teams)]
+    payers = payers[:EXPORT_DOC_GROUP_LINES]
+    stone_tons = [OrderedDict() for _p in payers]
+    pins, splits, rest = [], [], OrderedDict()
+    for key, parts in picks.items():
+        if key not in teams or not set(parts) <= set(payers):
+            rest[key] = parts
+            continue
+        t = teams[key]
+        name = [t['destination'], t['product_label'], t['team']]
+        for payer, tons in parts.items():
+            line = payers.index(payer)
+            if tons is None:
+                pins.append(name + [line])
+            else:
+                splits.append(name + [line, str(tons)])
+            got = stone_tons[line]
+            slot = t['stone'] if scope[1] else _exportDocumentPayerSlot(t['destination'], t['stone'])
+            got[slot] = got.get(slot, Decimal('0')) + (t['tons'] if tons is None else tons)
+    lines = []
+    for payer, got in zip(payers, stone_tons):
+        by_stone = '' not in got   # ทีมที่ไม่มีชื่อหิน เลือกเป็นรายหินไม่ได้ บรรทัดนั้นจึงเป็น "ทุกหิน"
+        lines.append({'payer': str(payer), 'kind': EXPORT_DOC_GROUP_KIND_TONS,
+                      'tons': str(sum(got.values(), Decimal('0')).quantize(EXPORT_DOC_PAYER_TON)),
+                      'stones': list(got) if by_stone else [],
+                      'stone_tons': {k: str(v.quantize(EXPORT_DOC_PAYER_TON)) for k, v in got.items()} if by_stone else {}})
+    return {'origin': scope[0], 'dest': scope[1], 'stone': scope[2], 'lines': lines, 'pins': pins, 'splits': splits}, rest
+
+
+def _exportDocumentPayerPicksDump(picks, origins):
+    """picks -> [[ต้นทาง, ปลายทาง, สินค้า, ทีม, {นาม: ตัน | null}]] (เก็บเป็นชื่อ ข้อมูลเดือนเปลี่ยนแล้วไม่เพี้ยน)"""
+    out = []
+    for (origin, index), parts in picks.items():
+        t = origins[origin]['teams'][index]
+        out.append([origin, t['destination'], t['product_label'], t['team'],
+                    {str(p): None if tons is None else str(tons) for p, tons in parts.items()}])
+    return out
+
+
+def _exportDocumentPayerPicksLoad(raw, origins, company_ids):
+    """picks-<n> ในฟอร์ม (JSON) -> picks · ทีมที่ไม่มีแล้ว / รูปแบบเพี้ยน = ตัดทิ้ง"""
+    try:
+        data = json.loads(raw or '[]')
+    except ValueError:
+        return OrderedDict()
+    index = {(name, t['destination'], t['product_label'], t['team']): t['index']
+             for name, o in origins.items() for t in o['teams']}
+    picks = OrderedDict()
+    for item in data if isinstance(data, list) else []:
+        if not (isinstance(item, list) and len(item) == 5 and all(isinstance(x, str) for x in item[:4])
+                and isinstance(item[4], dict) and tuple(item[:4]) in index):
+            continue
+        parts = OrderedDict()
+        for payer, value in item[4].items():
+            tons, error = (None, None) if value is None else _exportDocumentPayerParseTons(str(value))
+            try:
+                payer = int(payer)
+            except ValueError:
+                continue
+            if payer in company_ids and not error and (value is None or tons):
+                parts[payer] = tons
+        if parts:
+            picks[(item[0], index[tuple(item[:4])])] = parts
+    return picks
+
+
 def _exportDocumentPayerCards(post, origins, companies, action):
     """อ่านการ์ดทั้งหมดจากฟอร์ม (cards = จำนวน · card-<n>-origin · card-<n>-dest · card-<n>-prev(dest)
     · pin-<n>-<ทีม> · ช่องนาม)
@@ -17904,8 +18133,11 @@ def _exportDocumentPayerCards(post, origins, companies, action):
     1 เส้นทางใช้ได้การ์ดเดียว (การ์ดทุกเส้นทางกินทุกเส้นของต้นทางนั้น) · pin = ติ๊กทีมให้นามบรรทัดนั้นรับทั้งทีม
     splits-<n> = ทีมที่แบ่งหลายนาม (ดู _exportDocumentPayerGroupSplits) : pin ของทีมนั้น = รับส่วนที่เหลือของทีม
     action : add = เพิ่มการ์ดเปล่าท้ายสุด · addroute-<ต้นทาง>-<เส้น> = เพิ่มการ์ดของเส้นนั้น (ลำดับใน origins)
+    (ต้นทางนั้นมีการ์ดแล้ว = เปลี่ยนตัวกรองของการ์ดนั้นไปเส้นนี้ ไม่เพิ่มการ์ด)
     · remove-<n> = ลบการ์ด n · อื่น ๆ = คำนวณ
-    เปลี่ยนต้นทาง/ปลายทางของการ์ด = ล้างติ๊กนามของทีม · การ์ดถูกเรียงเลขใหม่ทุกครั้งที่ส่งฟอร์ม
+    ปลายทาง/หินของการ์ดเป็นแค่ตัวกรอง : นามที่เลือกเป็นของทีม เปลี่ยนตัวกรองแล้วเห็นเฉพาะทีมในตัวกรองนั้น
+    กลับมา "ทุกเส้นทาง" เห็นครบ · ทีมนอกตัวกรองเก็บใน picks-<n> ยังนับตอนคำนวณ / บันทึก
+    การ์ดถูกเรียงเลขใหม่ทุกครั้งที่ส่งฟอร์ม
     คืน plan {'cards', 'errors', 'allocations', 'payers', 'overview'} · ไม่เขียน db"""
     names = {c.id: c.name for c in companies}
     company_ids = set(names)
@@ -17919,6 +18151,20 @@ def _exportDocumentPayerCards(post, origins, companies, action):
             remove = int(action[len('remove-'):])
         except ValueError:
             remove = None
+    new_card = None
+    if action == 'add':
+        new_card = ('', '', '')
+    elif action and action.startswith('addroute-'):
+        # addroute-<ต้นทาง>-<เส้น>[-<หิน>] : ลำดับใน origins / routes ของต้นทาง / หินของเส้น
+        try:
+            parts = [int(x) for x in action[len('addroute-'):].split('-')]
+            o = list(origins.values())[parts[0]]
+            route = o['routes'][parts[1]]
+            new_card = (o['name'], route['destination'],
+                        _exportDocumentPayerScopeStones(origins, o['name'], route['destination'])[parts[2]]
+                        if len(parts) > 2 else '')
+        except (ValueError, IndexError):
+            new_card = None
     cards = []
     for n in range(count):
         if n == remove:
@@ -17937,40 +18183,22 @@ def _exportDocumentPayerCards(post, origins, companies, action):
         stone = post.get('card-%d-stone' % n) or ''
         if stone not in stones:
             stone = ''
-        keep_ticks = (origin and origin == prev and dest == (post.get('card-%d-prevdest' % n) or '')
-                      and stone == (post.get('card-%d-prevstone' % n) or ''))
-        lines, line_errors = _exportDocumentPayerGroupLines(post, n, company_ids)
-        ticked = set()
-        pins = {}
-        for team in _exportDocumentPayerScopeTeams(origins, origin, dest, stone):
-            ticked.add(team['index'])
-            if not keep_ticks:
-                continue
-            try:
-                pin = int(post.get('pin-%d-%d' % (n, team['index'])) or '')
-            except ValueError:
-                pin = None
-            if pin is not None and 0 <= pin < EXPORT_DOC_GROUP_LINES:
-                pins[team['index']] = pin
-        splits = {}
-        if keep_ticks:
-            splits = {t: v for t, v in _exportDocumentPayerGroupSplits(post.get('splits-%d' % n)).items() if t in ticked}
-        cards.append({'origin': origin, 'dest': dest, 'dests': dests, 'stone': stone, 'stone_options': stones,
-                      'lines': lines, 'line_errors': line_errors, 'ticked': ticked, 'pins': pins, 'splits': splits})
-    new_card = None
-    if action == 'add':
-        new_card = ('', '', '')
-    elif action and action.startswith('addroute-'):
-        # addroute-<ต้นทาง>-<เส้น>[-<หิน>] : ลำดับใน origins / routes ของต้นทาง / หินของเส้น
-        try:
-            parts = [int(x) for x in action[len('addroute-'):].split('-')]
-            o = list(origins.values())[parts[0]]
-            route = o['routes'][parts[1]]
-            stone = _exportDocumentPayerScopeStones(origins, o['name'], route['destination'])[parts[2]] \
-                if len(parts) > 2 else ''
-            new_card = (o['name'], route['destination'], stone)
-        except (ValueError, IndexError):
+        if origin and new_card and new_card[0] == origin:   # ต้นทางนี้มีการ์ดแล้ว : เปิดเส้นนั้นในการ์ดเดิม
+            _o, dest, stone = new_card
+            stones = _exportDocumentPayerScopeStones(origins, origin, dest)
             new_card = None
+        scope = (origin, dest, stone)
+        before = (prev, post.get('card-%d-prevdest' % n) or '', post.get('card-%d-prevstone' % n) or '')
+        picks = _exportDocumentPayerPicksLoad(post.get('picks-%d' % n), origins, company_ids)
+        source, at = post, n
+        if scope != before:
+            if prev in origins:
+                view = _exportDocumentPayerReadScope(post, n, origins, company_ids, *before)
+                picks.update(_exportDocumentPayerCardPicks(view, origins, before))
+            data, picks = _exportDocumentPayerPicksCard(picks, origins, scope, companies)
+            source, at = _exportDocumentPayerCardSetPost({'cards': [data]}, origins), 0
+        cards.append(dict(_exportDocumentPayerReadScope(source, at, origins, company_ids, *scope),
+                          origin=origin, dest=dest, dests=dests, stone=stone, stone_options=stones, picks=picks))
     if new_card and len(cards) < EXPORT_DOC_GROUP_MAX_CARDS:
         origin, dest, stone = new_card
         cards.append({'origin': origin, 'dest': dest,
@@ -17978,15 +18206,28 @@ def _exportDocumentPayerCards(post, origins, companies, action):
                       'stone': stone, 'stone_options': _exportDocumentPayerScopeStones(origins, origin, dest),
                       'lines': _exportDocumentPayerGroupLines({}, 0, company_ids)[0], 'line_errors': [],
                       'ticked': {t['index'] for t in _exportDocumentPayerScopeTeams(origins, origin, dest, stone)},
-                      'pins': {}, 'splits': {}})
+                      'pins': {}, 'splits': {}, 'picks': OrderedDict()})
+
+    # ทีมนอกตัวกรองที่เลือกนามไว้แล้ว : เป็นของการ์ดแรกที่เลือก
+    picked = {}
+    for number, card in enumerate(cards, 1):
+        card['number'] = number
+        card['picks'] = OrderedDict((k, v) for k, v in card['picks'].items() if k not in picked)
+        picked.update({k: card for k in card['picks']})
+        card['data'] = dict(_exportDocumentPayerCardData(card, origins),
+                            picks=_exportDocumentPayerPicksDump(card['picks'], origins))
+        card['picks_json'] = json.dumps(card['data']['picks'], ensure_ascii=False)
+        here = [origins[o]['teams'][i] for o, i in card['picks'] if o == card['origin']]
+        card['picked_dests'] = {t['destination'] for t in here}
+        card['picked_stones'] = {t['stone'] for t in here if card['dest'] in ('', t['destination'])}
 
     # เส้นทาง × หิน หนึ่ง ๆ อยู่ได้การ์ดเดียว : การ์ดที่ทับของการ์ดก่อนหน้า (เส้นเดียวกัน / หินเดียวกัน
     # / การ์ดทุกเส้นทาง / ทุกหิน ที่คลุมกัน) ไม่เอาทีมมาคิด
     owner = {}
     first_card = {}
     errors = []
-    for number, card in enumerate(cards, 1):
-        card['number'] = number
+    for card in cards:
+        number = card['number']
         card['cover'] = {(t['destination'], t['stone'])
                          for t in _exportDocumentPayerScopeTeams(origins, card['origin'], card['dest'], card['stone'])}
         hits = [first_card[(card['origin'],) + k] for k in card['cover'] if (card['origin'],) + k in first_card]
@@ -18010,30 +18251,45 @@ def _exportDocumentPayerCards(post, origins, companies, action):
         card['routes'] = []
         card['used_tons'] = Decimal('0')
         card['used_trips'] = 0
+        card['used_weights'] = _exportDocumentPayerNewWeights()
+        card['scope_trips'] = 0   # ทุกทีมในตัวกรองนี้ รวมทีมที่การ์ดอื่นรับไปแล้ว (แถวรวมท้ายตาราง)
+        card['scope_weights'] = _exportDocumentPayerNewWeights()
+        card['elsewhere'] = []
         card['pieces'] = []
         card['unassigned'] = card['short'] = Decimal('0')
-        card['stones'] = []
+        card['slot_groups'] = []
         if not card['origin']:
             continue
         rows = []
         row_pins = {}
         row_splits = {}
         pinned_tons = {}
-        stone_tons = OrderedDict()   # หินของต้นทางนี้ ไว้ให้เลือกในบรรทัดนาม · ยอดนับเฉพาะทีมที่ติ๊ก
-        stone_total = {}             # ยอดทั้งหมดของหินนั้นในต้นทางนี้ (ติ๊กหรือไม่ก็ตาม)
+        slot_stone = OrderedDict()   # ช่องให้เลือกในบรรทัดนาม -> หิน (การ์ดเส้นเดียว ช่อง = หิน · หลายเส้น = เส้น × หิน)
         for route in origins[card['origin']]['routes']:
             if card['dest'] and route['destination'] != card['dest']:
                 continue
             if card['stone'] and not any(p['stone'] == card['stone'] for p in route['products']):
                 continue
             products = []
+            slot_total = {}          # ช่องของเส้นนี้ -> ตันทั้งหมดที่การ์ดนี้แบ่งได้
             for product in route['products']:
                 if card['stone'] and product['stone'] != card['stone']:
                     continue
-                stone_tons.setdefault(product['stone'], Decimal('0'))
-                stone_total[product['stone']] = stone_total.get(product['stone'], Decimal('0')) + product['tons']
-                teams = []
+                slot = product['stone'] if card['dest'] else _exportDocumentPayerSlot(route['destination'], product['stone'])
+                slot_stone[slot] = product['stone']
+                slot_total.setdefault(slot, Decimal('0'))
+                teams, elsewhere = [], []
                 for team in product['teams']:
+                    team_id = (card['origin'], team['index'])
+                    card['scope_trips'] += team['trips']
+                    _exportDocumentPayerAddWeights(card['scope_weights'], team['weights'])
+                    if team_id in picked:
+                        parts = picked[team_id]['picks'][team_id]
+                        elsewhere.append(dict(team, card=picked[team_id]['number'],
+                                              parts=[{'name': names[p], 'tons': team['tons'] if tons is None else tons}
+                                                     for p, tons in parts.items()]))
+                        continue
+                    slot_total[slot] += team['tons']
                     cards_of_team = owner.get((card['origin'], team['index']), [])
                     checked = team['index'] in card['ticked']
                     pin = card['pins'].get(team['index']) if checked else None
@@ -18045,7 +18301,8 @@ def _exportDocumentPayerCards(post, origins, companies, action):
                         if line['payer'] is None:
                             card['errors'].append('ทีม %s (%s) เลือกบรรทัด %d แต่บรรทัดนั้นยังไม่ได้เลือกนาม'
                                                   % (team['team'], product['label'], k + 1))
-                        elif line['stones'] and product['stone'] not in line['stones']:
+                        elif line['stones'] and not _exportDocumentPayerSlotMatch(line['stones'], route['destination'],
+                                                                                  product['stone']):
                             card['errors'].append('ทีม %s (%s) ไม่อยู่ในหินของบรรทัด %d'
                                                   % (team['team'], product['label'], k + 1))
                     split_sum = sum(parts.values(), Decimal('0'))
@@ -18068,21 +18325,24 @@ def _exportDocumentPayerCards(post, origins, companies, action):
                         rows += team['rows']
                         card['used_tons'] += team['tons']
                         card['used_trips'] += team['trips']
-                        stone_tons[product['stone']] += team['tons']
+                        _exportDocumentPayerAddWeights(card['used_weights'], team['weights'])
                         if len(cards_of_team) > 1:
                             card['errors'].append('ทีม %s (%s · %s) ถูกติ๊กซ้ำในการ์ด %s'
                                                   % (team['team'], route['destination'], product['label'],
                                                      ', '.join(str(c) for c in cards_of_team)))
-                products.append(dict(product, teams=teams, all_checked=all(t['checked'] for t in teams)))
+                card['elsewhere'] += elsewhere
+                products.append(dict(product, slot=slot, teams=teams, elsewhere=elsewhere, all_checked=all(t['checked'] for t in teams)))
             card['routes'].append(dict(route, products=products,
                                        all_checked=all(p['all_checked'] for p in products)))
-        card['stones'] = [{'name': s, 'label': s or EXPORT_DOC_PAYER_NO_STONE, 'tons': t,
-                           'total': stone_total.get(s, Decimal('0'))}
-                          for s, t in sorted(stone_tons.items())]
+            card['slot_groups'].append({
+                'destination': route['destination'] or '-', 'total': sum(slot_total.values(), Decimal('0')),
+                'slots': [{'name': s, 'label': slot_stone[s] or EXPORT_DOC_PAYER_NO_STONE, 'total': t}
+                          for s, t in sorted(slot_total.items())]})
+        _exportDocumentPayerLineSlots(card, slot_stone)
         for line in card['lines']:
             for stone in line['stones']:
-                if line['payer'] is not None and stone not in stone_tons:
-                    card['errors'].append('เส้นทางนี้ไม่มีหิน %s' % stone)
+                if line['payer'] is not None and stone not in slot_stone and stone not in slot_stone.values():
+                    card['errors'].append('เส้นทางนี้ไม่มีหิน %s' % stone.replace('||', ' · '))
         for pin, tons in sorted(pinned_tons.items()):
             line = card['lines'][pin]
             if line['payer'] is not None and line['kind'] == EXPORT_DOC_GROUP_KIND_TONS and line['tons'] \
@@ -18093,7 +18353,7 @@ def _exportDocumentPayerCards(post, origins, companies, action):
         if card['dup_of']:
             card['errors'] = ['เส้นทาง/หินนี้อยู่การ์ด %d แล้ว · 1 เส้นทาง×หินใช้ได้การ์ดเดียว (เพิ่มนามในการ์ด %d แทน)'
                               % (card['dup_of'], card['dup_of'])]
-        elif has_payer and not rows:
+        elif has_payer and not rows and not card['elsewhere']:
             card['errors'].append('เส้นทางนี้ไม่มีเที่ยวให้แบ่ง')
         where = card['origin'] + (' → ' + (card['dest'] or '-') if card['dest'] else '') \
             + (' · ' + (card['stone'] or EXPORT_DOC_PAYER_NO_STONE) if card['stone'] else '')
@@ -18101,22 +18361,38 @@ def _exportDocumentPayerCards(post, origins, companies, action):
         if card['errors'] or not has_payer:
             card['unassigned'] = card['used_tons']
             continue
-        rows.sort(key=lambda r: (_exportDocumentCreditSort(r['credit']), r['destination'], r['stone'],
-                                 r['team'], r['weight_carried']))
+        rows.sort(key=_exportDocumentPayerRowOrder)
         pieces, card['unassigned'], card['short'] = _exportDocumentPayerGroupAllocate({'rows': rows}, card['lines'],
                                                                                             row_pins, row_splits)
         card['pieces'] = _exportDocumentPayerCardPieces(pieces, names, allocations, summary)
+
+    for card in cards:
+        pieces = []
+        for (origin, index), parts in card['picks'].items():
+            team = origins[origin]['teams'][index]
+            row = team['rows'][0]
+            given = [(row, payer, row['basis_tons'] if tons is None else tons) for payer, tons in parts.items()]
+            total = sum((take for _r, _p, take in given), Decimal('0'))
+            if total - row['basis_tons'] >= EXPORT_DOC_PAYER_TON:
+                errors.append('การ์ด %d (%s → %s) : ทีม %s (%s) แบ่งให้นามรวม %s ตัน เกินที่วิ่ง %s ตัน'
+                              % (card['number'], origin, team['destination'], team['team'], team['product_label'],
+                                 '{:,.3f}'.format(total), '{:,.3f}'.format(row['basis_tons'])))
+                continue
+            pieces += given
+        card['picked_pieces'] = _exportDocumentPayerCardPieces(pieces, names, allocations, summary)
 
     # ภาพรวมรายเส้นทาง : ยอดที่แบ่งนามแล้ว กับที่ยังไม่มีนามรับ · เส้นนี้อยู่การ์ดไหน
     assigned = {}
     covered = {}   # (ต้นทาง, ปลายทาง, หิน) -> เลขการ์ด
     for card in cards:
-        if not card['origin'] or card['dup_of']:
-            continue
-        for d, st in card['cover']:
-            covered[(card['origin'], d, st)] = card['number']
-        for piece in card['pieces']:
-            key = (card['origin'], piece['row']['destination'])
+        if not card['dup_of']:
+            for d, st in card['cover']:
+                covered[(card['origin'], d, st)] = card['number']
+    for card in cards:
+        for piece in card['picked_pieces']:
+            covered.setdefault((piece['row']['origin'], piece['row']['destination'], piece['row']['stone']), card['number'])
+        for piece in card['pieces'] + card['picked_pieces']:
+            key = (piece['row']['origin'], piece['row']['destination'])
             given = piece['row']['basis_tons'] if piece['whole'] else sum((x['tons'] for x in piece['parts']), Decimal('0'))
             assigned[key] = assigned.get(key, Decimal('0')) + given
     overview = []
@@ -18139,7 +18415,8 @@ def _exportDocumentPayerCards(post, origins, companies, action):
                            'left': route['tons'] - in_cards, 'cards': route_cards,
                            'card': route_cards[0] if route_cards else None})
         in_cards = sum((r['in_cards'] for r in routes), Decimal('0'))
-        overview.append({'name': o['name'], 'tons': o['tons'], 'trips': o['trips'], 'in_cards': in_cards,
+        overview.append({'name': o['name'], 'card': next((c['number'] for c in cards if c['origin'] == o['name']), None),
+                         'tons': o['tons'], 'trips': o['trips'], 'in_cards': in_cards,
                          'left': o['tons'] - in_cards, 'routes': routes})
 
     payer_rows = []
@@ -18152,7 +18429,7 @@ def _exportDocumentPayerCards(post, origins, companies, action):
                            'tons': sum((x['tons'] for x in credits), Decimal('0')),
                            'pay': sum((x['pay'] for x in credits), Decimal('0'))})
     return {'cards': cards, 'errors': errors, 'allocations': allocations, 'payers': payer_rows,
-            'overview': overview}
+            'overview': overview, 'can_add': any(not o['card'] for o in overview)}
 
 
 def _exportDocumentPayerGroupSave(request, month_start, team_rows, allocations):
@@ -18186,25 +18463,14 @@ def _exportDocumentPayerGroupSave(request, month_start, team_rows, allocations):
 
 
 def _exportDocumentPayerCardSetData(plan, basis):
-    """การ์ดในฟอร์ม -> data ที่เก็บใน ExportDocumentPayerCardSet (ตัดบรรทัดนามว่าง · ติ๊กทีมเก็บเป็นชื่อ)"""
+    """การ์ดในฟอร์ม -> data ที่เก็บใน ExportDocumentPayerCardSet (picks = ทีมนอกตัวกรองที่เลือกนามไว้แล้ว)"""
     cards = []
     for card in plan['cards']:
-        if not card['origin'] or card.get('dup_of'):
-            continue
-        new_index, lines = {}, []
-        for i, line in enumerate(card['lines']):
-            if line['raw_payer']:
-                new_index[i] = len(lines)
-                lines.append({'payer': line['raw_payer'], 'kind': line['kind'], 'tons': line['raw_tons'],
-                              'stones': list(line['stones']), 'stone_tons': dict(line.get('stone_tons') or {})})
-        pins = [[route['destination'], t['product_label'], t['team'], new_index[t['pin']]]
-                for route in card['routes'] for product in route['products'] for t in product['teams']
-                if t['pin'] is not None and t['pin'] in new_index]
-        splits = [[route['destination'], t['product_label'], t['team'], new_index[k], str(tons)]
-                  for route in card['routes'] for product in route['products'] for t in product['teams']
-                  for k, tons in sorted(t['splits'].items()) if k in new_index]
-        cards.append({'origin': card['origin'], 'dest': card['dest'], 'stone': card['stone'],
-                      'lines': lines, 'pins': pins, 'splits': splits})
+        data = card['data']
+        if not data['origin'] and data['picks']:   # เลือกต้นทางว่างทับไว้ : ทีมที่เลือกนามแล้วต้องไม่หาย
+            data = dict(data, origin=data['picks'][0][0])
+        if data['origin'] and not card.get('dup_of'):
+            cards.append(data)
     return {'basis': basis, 'cards': cards}
 
 
@@ -18222,7 +18488,7 @@ def _exportDocumentPayerCardSetRebase(data, old_origins, origins):
             continue
         old, new = ({(t['destination'], t['product_label'], t['team']): t for t in o[card['origin']]['teams']}
                     for o in (old_origins, origins))
-        before, after = {}, {}   # (บรรทัด, หิน) -> ตันจากทีมที่ติ๊ก / แบ่งไว้
+        before, after = {}, {}   # (บรรทัด, ปลายทาง, หิน) -> ตันจากทีมที่ติ๊ก / แบ่งไว้
         used = {}                # ทีม -> [ตันที่แบ่งแล้ว แบบเดิม, แบบใหม่]
         splits = []
         parts = [x for x in card.get('splits') or [] if len(x) == 5 and tuple(x[:3]) in new]
@@ -18235,7 +18501,7 @@ def _exportDocumentPayerCardSetRebase(data, old_origins, origins):
             value = max(left if last and full else min(tons, left), Decimal('0'))   # เดิมแบ่งครบทีม ก็ครบทีมเหมือนเดิม
             done[0] += tons
             done[1] += value
-            k = (line, new[key]['stone'])
+            k = (line, key[0], new[key]['stone'])
             before[k] = before.get(k, Decimal('0')) + tons
             after[k] = after.get(k, Decimal('0')) + value
             if value > 0:
@@ -18245,7 +18511,7 @@ def _exportDocumentPayerCardSetRebase(data, old_origins, origins):
             if len(pin) != 4 or key not in new:
                 continue
             done = used.get(key, (Decimal('0'), Decimal('0')))
-            k = (pin[3], new[key]['stone'])
+            k = (pin[3], key[0], new[key]['stone'])
             before[k] = before.get(k, Decimal('0')) + old[key]['tons'] - done[0]
             after[k] = after.get(k, Decimal('0')) + new[key]['tons'] - done[1]
 
@@ -18262,10 +18528,27 @@ def _exportDocumentPayerCardSetRebase(data, old_origins, origins):
             if line.get('tons'):
                 line['tons'] = moved(line['tons'], [k for k in before if k[0] == i])
             line['stone_tons'] = {stone: value if value == EXPORT_DOC_GROUP_KIND_REST
-                                  else moved(value, [k for k in before if k == (i, stone)])
+                                  else moved(value, [k for k in before if k[0] == i and _exportDocumentPayerSlotMatch([stone], *k[1:])])
                                   for stone, value in (line.get('stone_tons') or {}).items()}
             lines.append(line)
-        cards.append(dict(card, lines=lines, splits=splits))
+        picks = []
+        for item in card.get('picks') or []:
+            found = [next((t for t in o.get(item[0], {}).get('teams', ())
+                           if [t['destination'], t['product_label'], t['team']] == item[1:4]), None)
+                     for o in (old_origins, origins)]
+            if None in found:
+                continue
+            parts = {}
+            left = [t['tons'] for t in found]
+            for n, (payer, value) in enumerate(item[4].items(), 1):
+                if value is not None:
+                    full = n == len(item[4]) and left[0] - number(value) < EXPORT_DOC_PAYER_TON
+                    tons = max(left[1] if full else min(number(value), left[1]), Decimal('0'))
+                    left = [left[0] - number(value), left[1] - tons]
+                    value = str(tons)
+                parts[payer] = value
+            picks.append(list(item[:4]) + [parts])
+        cards.append(dict(card, lines=lines, splits=splits, picks=picks))
     return dict(data or {}, cards=cards)
 
 
@@ -18301,6 +18584,7 @@ def _exportDocumentPayerCardSetPost(data, origins):
             if index is not None:
                 splits.setdefault(index, {})[part[3]] = part[4]
         post['splits-%d' % n] = json.dumps(splits)
+        post['picks-%d' % n] = json.dumps(card.get('picks') or [], ensure_ascii=False)
     return post
 
 
@@ -18363,6 +18647,7 @@ def viewExportDocumentPayerGroup(request):
         targets, row_allocs = _exportDocumentPayerLoad(selected_month)
         _exportDocumentPayerOriginCompanies(team_rows)
         export_plan = _exportDocumentPayerPlan(team_rows, targets, row_allocs, companies)
+        export_plan['summary'] = _exportDocumentPayerSavedSummary(export_plan, companies)
 
     context = {
         'export_document_page': 'active',
@@ -18373,7 +18658,6 @@ def viewExportDocumentPayerGroup(request):
         'plan': plan,
         'export_plan': export_plan,
         'not_approved': not_approved,
-        'origin_names': [o['name'] for o in plan['overview']] if plan else [],
         'companies': companies,
         'basis': basis,
         'bases': EXPORT_DOC_GROUP_BASES,

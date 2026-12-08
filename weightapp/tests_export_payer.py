@@ -571,6 +571,27 @@ class PayerAllocationTests(TestCase):
         tons = {(r['destination'], p['stone']): p['tons'] for r in card['routes'] for p in r['products']}
         self.assertEqual(tons[(OTHER_PORT, STONE_2)], Decimal('42.000'))
 
+    def test_card_shows_all_three_weights_whatever_basis(self):
+        """ตารางการ์ดโชว์ นน.ต้นทาง / ปลายทาง / น้อยสุด ครบทุกแบบ · ตันที่ใช้แบ่งตามตัวเลือก "นับตันด้วย" เท่านั้น"""
+        seen = []
+        for basis in ('origin', 'dest', 'pay'):
+            response = self.client.post('/exportDocument/payer/', {
+                'month': '2026-08', 'cards': 1, 'card-0-origin': self.ORIGIN, 'action': 'refresh', 'basis': basis})
+            for head in ('นน.ต้นทาง</th>', 'นน.ปลายทาง</th>', 'นน.น้อยสุด</th>'):
+                self.assertContains(response, head)
+            card = response.context['plan']['cards'][0]
+            products = {(r['destination'], p['stone']): p for r in card['routes'] for p in r['products']}
+            product = products[(OTHER_PORT, STONE_2)]
+            self.assertEqual(product['tons'], product['weights'][basis])
+            self.assertEqual(card['used_tons'], card['used_weights'][basis])
+            for name, total in card['used_weights'].items():
+                self.assertEqual(total, sum(t['weights'][name] for p in products.values() for t in p['teams']))
+            seen.append(product['weights'])
+        self.assertEqual(seen[0]['origin'], Decimal('42.000'))
+        self.assertEqual(seen[0]['pay'], Decimal('41.500'))
+        self.assertEqual(seen[0], seen[1])
+        self.assertEqual(seen[0], seen[2])
+
     def test_card_split_by_tons_then_rest_and_save(self):
         cards = [{'origin': self.ORIGIN, 'pins': {(OWN_PORT, STONE_2): 1},
                   'lines': [(self.creative, 'tons', '21', [STONE_2]), (self.mine, 'rest', '', [STONE_2])]}]
@@ -801,6 +822,137 @@ class PayerAllocationTests(TestCase):
         # การ์ดทุกหินของต้นทางเดียวกันทับการ์ดหิน
         clash = post([('', STONE_2, self.mine), ('', '', self.creative)])
         self.assertEqual(clash['cards'][1]['dup_of'], 1)
+
+    def filter_post(self, card, dest, stone='', action='refresh', payer=None):
+        """ส่งฟอร์มของการ์ดที่แสดงอยู่ แบบเปลี่ยนตัวกรองเป็น dest / stone · payer = ใส่นามรับที่เหลือก่อนส่ง"""
+        data = {'month': '2026-08', 'basis': 'origin', 'cards': 1, 'action': action,
+                'card-0-origin': card['origin'], 'card-0-prev': card['origin'],
+                'card-0-dest': dest, 'card-0-prevdest': card['dest'],
+                'card-0-stone': stone, 'card-0-prevstone': card['stone'],
+                'picks-0': card['picks_json'], 'splits-0': card['splits_json']}
+        for i, line in enumerate(card['lines']):
+            data.update({'payer-0-%d' % i: line['raw_payer'], 'kind-0-%d' % i: line['kind'],
+                         'tons-0-%d' % i: line['raw_tons'], 'stone-0-%d' % i: line['stones'],
+                         'stons-0-%d' % i: line['stone_tons_json']})
+        for index, pin in card['pins'].items():
+            data['pin-0-%d' % index] = pin
+        if payer:
+            data.update({'payer-0-0': payer.id, 'kind-0-0': 'rest'})
+        return self.client.post('/exportDocument/payer/', data).context['plan']
+
+    def start_card(self):
+        return self.client.post('/exportDocument/payer/', {
+            'month': '2026-08', 'basis': 'origin', 'cards': 1, 'action': 'refresh',
+            'card-0-origin': self.ORIGIN}).context['plan']['cards'][0]
+
+    def test_card_filter_shows_only_its_teams_and_all_shows_everything(self):
+        """ปลายทาง / หิน เป็นตัวกรอง : นามที่เลือกไม่ตามไปเส้นอื่น กลับมา "ทุกเส้นทาง" ติ๊กครบทุกเส้น · บันทึกได้ครบไม่ว่าเปิดเส้นไหน"""
+        def seen(plan):
+            """{(ปลายทาง, หิน): นามที่ติ๊ก} ของทีมที่แสดงอยู่"""
+            card = plan['cards'][0]
+            return {(r['destination'], p['stone']): card['lines'][t['pin']]['payer']
+                    for r in card['routes'] for p in r['products'] for t in p['teams'] if t['pin'] is not None}
+        payers = lambda plan: [l['payer'] for l in plan['cards'][0]['lines'] if l['payer']]
+        plan = self.filter_post(self.start_card(), OWN_PORT)
+        plan = self.filter_post(plan['cards'][0], OTHER_PORT, payer=self.mine)   # แบ่งเส้นแรก แล้วเปลี่ยนไปอีกเส้น
+        self.assertEqual((payers(plan), len(plan['cards']), plan['errors']), ([], 1, []))
+        self.assertEqual(plan['cards'][0]['picked_dests'], {OWN_PORT})
+        plan = self.filter_post(plan['cards'][0], '', payer=self.creative)       # แบ่งเส้นสอง แล้วดูทุกเส้น
+        self.assertEqual((payers(plan), plan['errors']), ([self.mine.id, self.creative.id], []))
+        everything = {(OWN_PORT, STONE_2): self.mine.id, (OTHER_PORT, STONE_2): self.creative.id,
+                      (OTHER_PORT, STONE_6): self.creative.id}
+        self.assertEqual(seen(plan), everything)
+        self.assertEqual(plan['overview'][0]['left'], Decimal('0'))
+        self.assertEqual(sum(l['tons'] for l in plan['cards'][0]['lines'] if l['tons']), plan['overview'][0]['tons'])
+        one = self.filter_post(plan['cards'][0], OTHER_PORT, STONE_2)
+        self.assertEqual(seen(one), {(OTHER_PORT, STONE_2): self.creative.id})
+        self.assertEqual(one['allocations'], plan['allocations'])                # ทีมนอกตัวกรองยังนับครบ
+        saved = self.filter_post(one['cards'][0], OTHER_PORT, STONE_2, action='save')
+        self.assertEqual(saved['errors'], [])
+        rows = {(a.destination, a.company_id) for a in ExportDocumentPayerRowAllocation.objects.all()}
+        self.assertEqual(rows, {(OWN_PORT, self.mine.id), (OTHER_PORT, self.creative.id)})
+        for basis in ('origin', 'pay'):
+            again = self.client.get('/exportDocument/payer/', {'month': '2026-08', 'basis': basis}).context['plan']
+            self.assertEqual((len(again['cards']), again['errors']), (1, []))
+            self.assertEqual(again['allocations'], saved['allocations'])
+        again = self.client.get('/exportDocument/payer/', {'month': '2026-08', 'basis': 'origin'}).context['plan']
+        self.assertEqual(seen(self.filter_post(again['cards'][0], '')), everything)
+
+    def test_card_filter_edit_one_route_after_all_routes(self):
+        """แบ่ง "ทุกเส้นทาง" ไว้ก่อน แล้วเปลี่ยนนามในเส้นเดียว : เปลี่ยนเฉพาะเส้นนั้น · ทีมที่แบ่งหลายนามยังแบ่งเหมือนเดิม"""
+        card = self.start_card()
+        index = self.team_index()[(OTHER_PORT, STONE_2)]
+        card['lines'][1].update(raw_payer=str(self.creative.id), kind='tons', raw_tons='12')
+        card['splits_json'] = json.dumps({index: {1: '12'}})
+        plan = self.filter_post(card, OWN_PORT, payer=self.mine)
+        self.assertEqual([l['payer'] for l in plan['cards'][0]['lines'] if l['payer']], [self.mine.id])
+        plan = self.filter_post(plan['cards'][0], '', payer=self.creative)
+        self.assertEqual(plan['errors'], [])
+        got = {}
+        for piece in plan['cards'][0]['pieces']:
+            got[(piece['row']['destination'], piece['row']['stone'])] = {x['name']: x['tons'] for x in piece['parts']}
+        self.assertEqual(set(got[(OWN_PORT, STONE_2)]), {'ครีเอทีฟ'})
+        self.assertEqual(got[(OTHER_PORT, STONE_2)], {'ศิลาชัย': Decimal('30.000'), 'ครีเอทีฟ': Decimal('12.000')})
+        self.assertEqual(set(got[(OTHER_PORT, STONE_6)]), {'ศิลาชัย'})
+
+    def test_card_one_per_origin(self):
+        """ต้นทางที่มีการ์ดแล้วเลือกซ้ำในการ์ดอื่นไม่ได้ · "แบ่งเส้นนี้" ของต้นทางนั้น = เปลี่ยนตัวกรองการ์ดเดิม นามที่เลือกไว้ไม่หาย"""
+        page = {'month': '2026-08', 'basis': 'origin'}
+        blank = self.client.post('/exportDocument/payer/', dict(page, cards=0, action='refresh')).context['plan']
+        self.assertTrue(blank['can_add'])
+        card = self.filter_post(self.start_card(), OWN_PORT)['cards'][0]
+        add = {r['destination']: r['add'] for r in blank['overview'][0]['routes']}[OTHER_PORT]
+        plan = self.filter_post(card, OWN_PORT, action=add, payer=self.mine)
+        self.assertEqual([(c['origin'], c['dest'], c['picked_dests']) for c in plan['cards']],
+                         [(self.ORIGIN, OTHER_PORT, {OWN_PORT})])
+        self.assertEqual(plan['can_add'], len(plan['overview']) > 1)
+        html = self.client.post('/exportDocument/payer/', dict(page, **{
+            'cards': 2, 'action': 'refresh', 'card-0-origin': self.ORIGIN, 'card-0-prev': self.ORIGIN})).content.decode()
+        self.assertEqual(html.count('<option value="%s" disabled>' % self.ORIGIN), 1)   # การ์ด 2 เท่านั้น
+
+    def test_card_line_takes_stone_from_one_route(self):
+        """การ์ดทุกเส้นทาง : นามเลือกหินของเส้นเดียวได้ เส้นอื่นที่มีหินเดียวกันไม่โดน · ชื่อหินเฉย ๆ (ของเดิม) = ทุกเส้น"""
+        slot = views._exportDocumentPayerSlot(OTHER_PORT, STONE_2)
+        data = {'month': '2026-08', 'basis': 'origin', 'cards': 1, 'action': 'save', 'card-0-origin': self.ORIGIN,
+                'card-0-prev': self.ORIGIN, 'payer-0-0': self.mine.id, 'kind-0-0': 'rest', 'stone-0-0': [slot],
+                'stons-0-0': json.dumps({slot: 'rest'})}
+        taken = lambda plan: {(p['row']['destination'], p['row']['stone']) for p in plan['cards'][0]['pieces']}
+        plan = self.client.post('/exportDocument/payer/', data).context['plan']
+        self.assertEqual((plan['errors'], taken(plan)), ([], {(OTHER_PORT, STONE_2)}))
+        for basis in ('origin', 'pay'):
+            again = self.client.get('/exportDocument/payer/', {'month': '2026-08', 'basis': basis}).context['plan']
+            self.assertEqual((again['errors'], taken(again)), ([], {(OTHER_PORT, STONE_2)}))
+            self.assertEqual(again['cards'][0]['lines'][0]['slots'], [slot])
+        old = self.client.post('/exportDocument/payer/', dict(data, action='preview', **{
+            'stone-0-0': [STONE_2], 'stons-0-0': json.dumps({STONE_2: 'rest'})})).context['plan']
+        self.assertEqual(taken(old), {(OWN_PORT, STONE_2), (OTHER_PORT, STONE_2)})
+        self.assertEqual(set(old['cards'][0]['lines'][0]['slots']),
+                         {views._exportDocumentPayerSlot(d, STONE_2) for d in (OWN_PORT, OTHER_PORT)})
+
+    def test_card_saved_summary(self):
+        """สรุปที่บันทึกไว้ : ต้นทาง -> ปลายทาง -> หิน -> นาม · เส้นที่ยังไม่ได้แบ่งนับแยก · ยังไม่บันทึก = ไม่ขึ้น"""
+        post = {'month': '2026-08', 'basis': 'origin', 'cards': 1, 'card-0-origin': self.ORIGIN, 'card-0-prev': self.ORIGIN,
+                'card-0-dest': OWN_PORT, 'card-0-prevdest': OWN_PORT, 'payer-0-0': self.mine.id, 'kind-0-0': 'rest'}
+        get = lambda action: self.client.post('/exportDocument/payer/', dict(post, action=action))
+        before = get('preview').context['export_plan']['summary']
+        self.assertEqual((before['origins'], before['tons']), ([], Decimal('0')))
+        response = get('save')
+        summary = response.context['export_plan']['summary']
+        self.assertEqual([(o['name'], o['span'], [(r['destination'], [(s['label'], [p['name'] for p in s['payers']])
+                                                                      for s in r['stones']]) for r in o['routes']])
+                          for o in summary['origins']],
+                         [(self.ORIGIN, 1, [(OWN_PORT, [(STONE_2, ['ศิลาชัย'])])])])
+        self.assertEqual(summary['left_routes'], before['left_routes'] - 1)
+        self.assertEqual(summary['tons'] + summary['left_tons'], before['left_tons'])
+        self.assertContains(response, 'id="saved-summary"')
+
+    def test_card_picks_bad_json_is_ignored(self):
+        bad = ('x', '5', '[1, ["a"]]', json.dumps([[self.ORIGIN, OWN_PORT, 'ไม่มี', 'ไม่มี', {'1': None}]]))
+        for raw in bad:
+            response = self.client.post('/exportDocument/payer/', {
+                'month': '2026-08', 'cards': 1, 'action': 'refresh', 'card-0-origin': self.ORIGIN,
+                'card-0-prev': self.ORIGIN, 'picks-0': raw})
+            self.assertEqual((response.status_code, response.context['plan']['errors']), (200, []))
 
     def test_card_save_then_reopen_restores_cards(self):
         """กดบันทึกแล้วเปิดหน้าใหม่ (GET) : การ์ด นาม หิน และทีมที่ติ๊กกลับมาครบ"""

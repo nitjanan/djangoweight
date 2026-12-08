@@ -2187,6 +2187,32 @@ class ExportDocumentPayerCardSet(models.Model):
         return '%s (%d การ์ด)' % (self.month, len((self.data or {}).get('cards') or []))
 
 
+class ExportDocumentCoverNumber(models.Model):
+    """เลขที่หนังสือ / วันที่ ของใบปะหน้าในไฟล์ "ใบสรุปหน้าเหมือง" (1 ใบปะหน้า = ต้นทาง -> ปลายทาง ของเดือนหนึ่ง)
+
+    หน้าเหมืองกรอกเองบนหน้า /exportDocument/ แก้ทับได้ ออกไฟล์แล้วขึ้นที่ช่อง "ที่" / "วันที่" ของใบปะหน้านั้น
+    ต้นทาง / ปลายทาง เก็บเป็นชื่อแบบเดียวกับชื่อในใบปะหน้า (ชื่อจากแถวรายเที่ยว) ไม่ผูก id
+    """
+    id = models.AutoField(primary_key=True)
+    month = models.DateField(verbose_name="เดือน (วันที่ 1)")
+    origin = models.CharField(max_length=255, verbose_name="ต้นทาง")
+    destination = models.CharField(max_length=255, verbose_name="ปลายทาง")
+    doc_no = models.CharField(max_length=100, blank=True, default='', verbose_name="ที่ (เลขที่หนังสือ)")
+    doc_date = models.DateField(null=True, blank=True, verbose_name="วันที่หนังสือ")
+    updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True,
+                                   related_name='export_cover_numbers', verbose_name="แก้ไขโดย")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="แก้ไขเมื่อ")
+
+    class Meta:
+        db_table = 'export_document_cover_number'
+        unique_together = ('month', 'origin', 'destination')
+        verbose_name = 'เลขที่ / วันที่ใบปะหน้า'
+        verbose_name_plural = 'เลขที่ / วันที่ใบปะหน้า'
+
+    def __str__(self):
+        return '%s %s -> %s : %s' % (self.month, self.origin, self.destination, self.doc_no)
+
+
 class WeightMirror(models.Model):
     """สำเนาข้อมูลชั่งที่ตาชั่งส่งขึ้นมาตลอดวัน ไว้กู้ local DB ของตาชั่งที่เสีย (ฟ้าผ่า/ไฟดับ)
 

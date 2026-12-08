@@ -351,7 +351,7 @@
       <div class="card-header">
         <h5 class="card-title mb-0">หน้าเหมือง : กรอกน้ำหนักปลายทาง แล้วออกใบสรุป</h5>
         <p class="text-muted mb-0 mt-1" style="font-size: 0.85rem;">
-          ① โหลดไฟล์กรอก นน.ปลายทาง → ② อัปโหลด แล้วกดยืนยัน → ③ ตรวจและอนุมัติเที่ยวรายวัน → ④ ออกใบสรุปหน้าเหมือง ส่งให้บัญชี
+          ① โหลดไฟล์กรอก นน.ปลายทาง → ② อัปโหลด แล้วกดยืนยัน → ③ ตรวจและอนุมัติเที่ยวรายวัน → ④ กรอก "ที่" ใบปะหน้า → ⑤ ออกใบสรุปหน้าเหมือง ส่งให้บัญชี
         </p>
       </div>
       <div class="card-body">
@@ -527,12 +527,67 @@
         </div>
 
         <hr>
+        {% if cover_rows %}
+        <div class="small text-muted">④ กรอก "ที่" ของใบปะหน้าทุกใบ แล้วกดบันทึก (วันที่ใส่หรือไม่ก็ได้)</div>
+        {% if cover_rows %}
+        {# ที่ / วันที่ ของใบปะหน้า : บันทึกเก็บไว้รายเดือน ออกไฟล์แล้วขึ้นในใบปะหน้า (ยังไม่กรอก = เว้นจุดให้เขียนเอง) #}
+        <details class="mt-2 mb-3" id="mine-covers" {% if cover_missing_no %}open{% endif %}>
+          <summary class="small">
+            ที่ / วันที่ ของใบปะหน้า เดือนนี้ ·
+            <span class="{% if cover_missing_no %}text-warning{% else %}text-success{% endif %}">กรอก "ที่" แล้ว {{ cover_filled }}/{{ cover_rows|length }} ใบ</span>
+          </summary>
+          <form method="post" action="{% url 'saveMineSummaryCovers' %}" class="mt-2">
+            {% csrf_token %}
+            <input type="hidden" name="month" value="{{ selected_month }}">
+            <input type="hidden" name="back" value="{{ route_query }}">
+            <div class="table-responsive">
+            <table class="table table-sm align-middle mb-2 cover-table">
+              <thead>
+                <tr>
+                  <th style="min-width: 16rem">ใบปะหน้า (ต้นทาง → ปลายทาง)</th>
+                  <th>ที่</th>
+                  <th>วันที่</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for c in cover_rows %}
+                <tr>
+                  <td>
+                    {{ c.origin }} → {{ c.destination }}
+                    <input type="hidden" name="cover-origin-{{ forloop.counter0 }}" value="{{ c.origin }}">
+                    <input type="hidden" name="cover-dest-{{ forloop.counter0 }}" value="{{ c.destination }}">
+                  </td>
+                  <td style="min-width: 12rem"><input type="text" class="form-control form-control-sm" name="cover-no-{{ forloop.counter0 }}"
+                             value="{{ c.doc_no }}" maxlength="100" placeholder="เช่น SLC.06-033/2569"></td>
+                  <td style="min-width: 10rem"><input type="date" class="form-control form-control-sm cover-date" name="cover-date-{{ forloop.counter0 }}"
+                             value="{{ c.doc_date }}"></td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+            </div>
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+              <button type="submit" class="btn btn-sm btn-primary"><i class="fa-solid fa-floppy-disk"></i> บันทึกที่ / วันที่</button>
+              {% if cover_rows|length > 1 %}
+              <button type="button" class="btn btn-sm btn-outline-secondary cover-same-date"
+                      title="เอาวันที่ของใบแรกที่กรอกไว้ ใส่ให้ทุกใบ">ใช้วันที่เดียวกันทุกใบ</button>
+              {% endif %}
+              <span class="small text-muted">บันทึกเก็บไว้ของเดือนนี้ แก้แล้วกดบันทึกทับได้ · วันที่ที่ว่างจะเว้นจุดในใบปะหน้าให้เขียนเอง</span>
+            </div>
+          </form>
+        </details>
+        {% endif %}
+        {% endif %}
         <div class="d-flex flex-wrap align-items-center gap-2">
-          <div class="small text-muted w-100">④ ออกใบสรุปหน้าเหมือง ส่งให้บัญชี (ต่อเหมือง : หนังสือสรุปยอด · ต่อเส้นทาง : รายเที่ยว + ใบปะหน้า)</div>
-          <a class="btn btn-success" data-busy-download="กำลังทำใบสรุปหน้าเหมือง..."
-             href="{% url 'exportExcelMineSummary' %}?{{ route_query }}">
+          <div class="small text-muted w-100">{% if cover_rows %}⑤{% else %}④{% endif %} ออกใบสรุปหน้าเหมือง ส่งให้บัญชี (ต่อเหมือง : หนังสือสรุปยอด · ต่อเส้นทาง : รายเที่ยว + ใบปะหน้า)</div>
+          {# ต้องบันทึก "ที่" ครบทุกใบปะหน้าก่อน (ไฟล์อ่านจากที่บันทึกไว้) · แก้ในฟอร์มแล้วยังไม่บันทึก JS ปิดปุ่มไว้ #}
+          <a class="btn btn-success mine-summary-btn {% if cover_missing_no %}disabled{% endif %}" data-busy-download="กำลังทำใบสรุปหน้าเหมือง..."
+             href="{% url 'exportExcelMineSummary' %}?{{ route_query }}" {% if cover_missing_no %}aria-disabled="true" tabindex="-1"{% endif %}>
             <i class="fa-solid fa-file-excel"></i> ใบสรุปหน้าเหมือง
           </a>
+          <span class="small text-warning mine-summary-wait {% if not cover_missing_no %}d-none{% endif %}">
+            {% if cover_missing_no %}ยังไม่ได้กรอก "ที่" {{ cover_missing_no }} ใบปะหน้า — กรอกในข้อ ④ แล้วกดบันทึกก่อน{% endif %}
+          </span>
           {% if route_totals.no_dest_weight %}
           <span class="text-danger small">ยังขาด นน.ปลายทาง {{ route_totals.no_dest_weight|intcomma }} เที่ยว — ใบสรุปจะเตือนไว้ ยังไม่ควรส่งบัญชี</span>
           {% endif %}
@@ -1392,5 +1447,30 @@
       }
     });
   })();
+</script>
+<script>
+  // แก้ที่ / วันที่ แล้วยังไม่บันทึก : ปิดปุ่มโหลดใบสรุป (ไฟล์ใช้ค่าที่บันทึกไว้ ไม่ใช่ที่พิมพ์ค้าง)
+  (function () {
+    var form = document.querySelector('#mine-covers form');
+    var btn = document.querySelector('.mine-summary-btn');
+    var wait = document.querySelector('.mine-summary-wait');
+    if (!form || !btn || !wait) { return; }
+    form.addEventListener('input', function () {
+      btn.classList.add('disabled');
+      btn.setAttribute('aria-disabled', 'true');
+      wait.textContent = 'แก้ที่ / วันที่ แล้วยังไม่ได้บันทึก — กด "บันทึกที่ / วันที่" ก่อนโหลด';
+      wait.classList.remove('d-none');
+    });
+  })();
+  // ใช้วันที่เดียวกันทุกใบ : เอาวันที่ใบแรกที่กรอกแล้ว ใส่ให้ทุกใบปะหน้า
+  document.querySelectorAll('.cover-same-date').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var boxes = btn.closest('form').querySelectorAll('.cover-date');
+      var first = Array.prototype.find.call(boxes, function (x) { return x.value; });
+      if (!first) { alert('กรอกวันที่ของใบใดใบหนึ่งก่อน'); return; }
+      boxes.forEach(function (x) { x.value = first.value; });
+      btn.closest('form').dispatchEvent(new Event('input'));
+    });
+  });
 </script>
 {% endblock %}

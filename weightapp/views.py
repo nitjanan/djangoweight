@@ -16580,6 +16580,13 @@ def _mineSummaryWorkbook(trip_rows, month_label, covers=None):
     return workbook
 
 
+def _mineSummaryCoverPairs(request, selected_month):
+    """ใบปะหน้า (ต้นทาง, ปลายทาง) ที่แท็บใน session เห็นในเดือนนั้น : ชุดเดียวกับที่ออกในใบสรุปหน้าเหมือง"""
+    qs, filters, _ = _exportDocumentQuerySet(request, {'month': selected_month})
+    rows = _exportDocumentRows(qs, filters['own_port_bws'], filters['own_port_customers'])
+    return {(r['origin'] or '-', r['destination'] or '-') for r in rows}
+
+
 @login_required(login_url='login')
 def saveMineSummaryCovers(request):
     """บันทึก ที่ / วันที่ ของใบปะหน้า (ฟอร์มในหน้า /exportDocument/ ข้อ ④) · บันทึกทับของเดิมของเดือนนั้น
@@ -16589,11 +16596,17 @@ def saveMineSummaryCovers(request):
     if request.method != 'POST':
         return redirect('viewExportDocument')
     back = '%s?%s#mine-covers' % (reverse('viewExportDocument'), request.POST.get('back') or '')
+    if not _userHasCompanyTab(request.user, request.session['company_code']):
+        messages.error(request, 'ยังไม่ได้บันทึก : แท็บบริษัทที่เปิดอยู่ไม่ได้อยู่ในสิทธิ์ของผู้ใช้นี้')
+        return redirect(back)
+    selected_month = request.POST.get('month') or ''
     try:
-        month_start = _exportDocumentMonthStart(request.POST.get('month') or '')
+        month_start = _exportDocumentMonthStart(selected_month)
     except (ValueError, AttributeError):
         messages.error(request, 'ยังไม่ได้บันทึก : ต้องเลือกเดือนก่อน')
         return redirect(back)
+    # บันทึกได้เฉพาะใบปะหน้าที่แท็บนี้เห็นในเดือนนั้น (กันส่งชื่อต้นทาง / ปลายทางของแท็บอื่นมาเขียนทับ)
+    allowed = _mineSummaryCoverPairs(request, selected_month)
     items, errors = [], []
     for i in range(500):
         origin = (request.POST.get('cover-origin-%d' % i) or '').strip()
@@ -16609,7 +16622,10 @@ def saveMineSummaryCovers(request):
             except ValueError:
                 errors.append('%s -> %s : วันที่ไม่ถูกต้อง' % (origin, destination))
                 continue
-        items.append((origin[:255], destination[:255], doc_no, doc_date))
+        if (origin, destination) not in allowed:
+            errors.append('%s -> %s : ไม่มีใบปะหน้านี้ในแท็บ / เดือนที่เลือก' % (origin, destination))
+            continue
+        items.append((origin, destination, doc_no, doc_date))
     if errors:
         messages.error(request, 'ยังไม่ได้บันทึก : ' + ' · '.join(errors))
         return redirect(back)

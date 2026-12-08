@@ -164,7 +164,7 @@ class ExportDocumentCaseTests(TestCase):
     def test_mine_summary_button_waits_for_cover_numbers(self):
         """กรอก "ที่" ใบปะหน้าก่อน แล้วค่อยโหลดใบสรุป : ปุ่มปิดจนกว่าบันทึก "ที่" ครบทุกใบ (วันที่ไม่บังคับ)"""
         user = User.objects.create_user('acc', 'acc@t.com', 'pw12345!')
-        UserProfile.objects.create(user=user)
+        UserProfile.objects.create(user=user).company.add(BaseCompany.objects.get(code='SLC'))
         self.client.force_login(user)
         session = self.client.session
         session['company_code'] = 'SLC'
@@ -1151,6 +1151,12 @@ class MineSummaryCoverNumberTests(TestCase):
         session = self.client.session
         session['company_code'] = 'SLC'
         session.save()
+        # สิทธิ์แท็บ + ใบปะหน้าที่แท็บเห็น : ตัดฐานข้อมูลเที่ยวออก (ดูเทสต์สิทธิ์แยกด้านล่าง)
+        self.pairs = {('เหมือง ก', 'ท่า X'), ('เหมือง ก', 'ท่า Y')}
+        for name, value in (('_userHasCompanyTab', True), ('_mineSummaryCoverPairs', None)):
+            patcher = mock.patch.object(views, name, return_value=value) if value is not None else                 mock.patch.object(views, name, side_effect=lambda request, month: self.pairs)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def post(self, month='2026-11', **covers):
         data = {'month': month, 'back': 'month=%s' % month}
@@ -1175,6 +1181,14 @@ class MineSummaryCoverNumberTests(TestCase):
         # วันที่เพี้ยน = ไม่บันทึกอะไรเลย
         self.post(items=[(('เหมือง ก', 'ท่า X'), ('X', 'วันที่ผิด'))])
         self.assertEqual(self.model.objects.get(month=date(2026, 11, 1), destination='ท่า X').doc_no, 'SLC.06-040/2569')
+
+    def test_only_own_tab_covers_can_be_saved(self):
+        """เขียนได้เฉพาะใบปะหน้าที่แท็บของตัวเองเห็น · แท็บที่ไม่ได้อยู่ในสิทธิ์ผู้ใช้ บันทึกไม่ได้เลย"""
+        self.post(items=[(('เหมือง อื่น', 'ท่า X'), ('X-1', ''))])
+        self.assertFalse(self.model.objects.exists())
+        with mock.patch.object(views, '_userHasCompanyTab', return_value=False):
+            self.post(items=[(('เหมือง ก', 'ท่า X'), ('X-1', ''))])
+        self.assertFalse(self.model.objects.exists())
 
     def test_cover_sheet_shows_saved_number_and_date(self):
         rows = MineSummaryTests.rated(self, [MineSummaryTests.row(self, 1),

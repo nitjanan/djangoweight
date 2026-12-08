@@ -16587,6 +16587,23 @@ def _mineSummaryCoverPairs(request, selected_month):
     return {(r['origin'] or '-', r['destination'] or '-') for r in rows}
 
 
+# ตัวกรองของหน้า /exportDocument/ ที่พากลับไปได้หลังบันทึก "ที่" ใบปะหน้า (ช่องอื่นทิ้งหมด)
+MINE_SUMMARY_COVER_BACK_KEYS = ('month', 'date_from', 'date_to', 'bws', 'case', 'team', 'stone', 'include_cancel')
+
+
+def _mineSummaryCoverBackUrl(raw):
+    """URL กลับหน้า Export เอกสารหลังบันทึก : path ตายตัว ส่วน query แกะจากฟอร์มแล้วเก็บเฉพาะตัวกรองที่รู้จัก
+    (ไม่เอาข้อความจากฟอร์มต่อท้าย URL ตรง ๆ กัน redirect ไปที่อื่น)"""
+    sent = QueryDict(raw or '')
+    keep = QueryDict(mutable=True)
+    for key in MINE_SUMMARY_COVER_BACK_KEYS:
+        values = [v for v in sent.getlist(key) if v][:1]
+        if values:
+            keep.setlist(key, values)
+    query = keep.urlencode()
+    return reverse('viewExportDocument') + ('?' + query if query else '') + '#mine-covers'
+
+
 @login_required(login_url='login')
 def saveMineSummaryCovers(request):
     """บันทึก ที่ / วันที่ ของใบปะหน้า (ฟอร์มในหน้า /exportDocument/ ข้อ ④) · บันทึกทับของเดิมของเดือนนั้น
@@ -16595,7 +16612,7 @@ def saveMineSummaryCovers(request):
         return redirect('logout')
     if request.method != 'POST':
         return redirect('viewExportDocument')
-    back = '%s?%s#mine-covers' % (reverse('viewExportDocument'), request.POST.get('back') or '')
+    back = _mineSummaryCoverBackUrl(request.POST.get('back'))
     if not _userHasCompanyTab(request.user, request.session['company_code']):
         messages.error(request, 'ยังไม่ได้บันทึก : แท็บบริษัทที่เปิดอยู่ไม่ได้อยู่ในสิทธิ์ของผู้ใช้นี้')
         return redirect(back)

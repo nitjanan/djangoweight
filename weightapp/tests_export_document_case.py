@@ -1165,6 +1165,16 @@ class MineSummaryCoverNumberTests(TestCase):
                          'cover-no-%d' % i: no, 'cover-date-%d' % i: day})
         return self.client.post('/exportDocument/mineSummary/covers/', data)
 
+    def test_back_url_keeps_only_page_filters(self):
+        """หลังบันทึกกลับหน้า /exportDocument/ เสมอ : query จากฟอร์มเก็บเฉพาะตัวกรองของหน้า ส่วนอื่นทิ้ง"""
+        url = views._mineSummaryCoverBackUrl('month=2026-11&bws=K1V&next=https://evil.example/&stone=&x=%0d%0a')
+        self.assertEqual(url, '/exportDocument/?month=2026-11&bws=K1V#mine-covers')
+        self.assertEqual(views._mineSummaryCoverBackUrl('//evil.example/path'), '/exportDocument/#mine-covers')
+        self.assertEqual(views._mineSummaryCoverBackUrl(None), '/exportDocument/#mine-covers')
+        response = self.client.post('/exportDocument/mineSummary/covers/',
+                                    {'month': '2026-11', 'back': 'month=2026-11&next=//evil.example'})
+        self.assertEqual(response['Location'], '/exportDocument/?month=2026-11#mine-covers')
+
     def test_save_edit_and_keep_per_month(self):
         response = self.post(items=[(('เหมือง ก', 'ท่า X'), ('SLC.06-033/2569', '2026-12-07')),
                                     (('เหมือง ก', 'ท่า Y'), ('SLC.06-034/2569', ''))])

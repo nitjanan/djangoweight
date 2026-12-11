@@ -5,6 +5,7 @@ from weightapp import views_similar_base
 from weightapp import views_weight_mirror
 from weightapp import views_weight_range
 from weightapp import views_production_api
+from weightapp import views_tonnage_api
 from django.contrib.auth import views as auth_views
 from weightapp.views import BaseScoopView, BaseScoopViewById, CreateBaseScoop, BaseStoneTypeList, LoginApiView, SignUpApiView
 from rest_framework_simplejwt.views import(
@@ -316,6 +317,10 @@ urlpatterns = [
 
       # ข้อมูลปฏิบัติงานการผลิต ให้ fleet-dashboard ดึงไป ดู views_production_api.py
       path('production/api/between/<str:start_date>/<str:end_date>/', views_production_api.productionBetween, name="productionBetweenApi"),
+      # ยอดตันรายเดือนต่อบริษัท/ชนิดตาชั่ง ให้ fleet-dashboard คิดบาท/ตัน ดู views_tonnage_api.py
+      path('tonnage/api/between/<str:start_date>/<str:end_date>/', views_tonnage_api.tonnageMonthlyBetween, name="tonnageMonthlyApi"),
+      # ตัน/เที่ยวรายเดือนต่อทะเบียนรถที่ขึ้นตาชั่งผลิต (ประวัติย้ายเครื่องและลิตร/ตันของรถบรรทุก)
+      path('tonnage/api/trucks/between/<str:start_date>/<str:end_date>/', views_tonnage_api.truckTonnageMonthlyBetween, name="truckTonnageMonthlyApi"),
 
       path('api/updates/latest/', views.appReleaseLatest, name="appReleaseLatest"),
       path('api/updates/log/', views.appUpdateLog, name="appUpdateLog"),

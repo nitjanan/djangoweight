@@ -362,14 +362,12 @@ urlpatterns = [
       path('exportDocument/edit/cancel/', views.cancelTripEdit, name="cancelTripEdit"),
       path('exportDocument/mineSummary/', views.exportExcelMineSummary, name="exportExcelMineSummary"),
       path('exportDocument/mineSummary/covers/', views.saveMineSummaryCovers, name="saveMineSummaryCovers"),
-      path('exportDocument/approval/', views.viewExportDocumentApproval, name="viewExportDocumentApproval"),
       path('exportDocument/payer/', views.viewExportDocumentPayerGroup, name="viewExportDocumentPayer"),
       # หน้าแบบเดิม (ตั้งเป้า + เลือกนามทีละแถวทีม) เก็บไว้ดูย้อนหลัง
       path('exportDocument/payer/old/', views.viewExportDocumentPayer, name="viewExportDocumentPayerOld"),
       path('exportDocument/payer/excel/', views.exportExcelPayerDocument, name="exportExcelPayerDocument"),
       # ลิงก์ช่วงทดลองของหน้าการ์ด : หน้าเดียวกับ exportDocument/payer/
       path('exportDocument/payer/group/', views.viewExportDocumentPayerGroup),
-      path('exportDocument/approveDay/', views.exportDocumentApproveDay, name="exportDocumentApproveDay"),
       path('baseCarTeam/api/options/', views.baseCarTeamOptions, name="baseCarTeamOptions"),
       path('baseCompanyCustomerMap/api/options/', views.baseCompanyCustomerMapOptions, name="baseCompanyCustomerMapOptions"),
 

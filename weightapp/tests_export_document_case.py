@@ -161,8 +161,8 @@ class ExportDocumentCaseTests(TestCase):
         self.assertIn('<option value="%s" selected>' % OTHER, html)
 
     @override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
-    def test_mine_summary_button_waits_for_cover_numbers(self):
-        """กรอก "ที่" ใบปะหน้าก่อน แล้วค่อยโหลดใบสรุป : ปุ่มปิดจนกว่าบันทึก "ที่" ครบทุกใบ (วันที่ไม่บังคับ)"""
+    def test_mine_summary_button_works_without_cover_numbers(self):
+        """"ที่" ใบปะหน้าไม่บังคับ : ยังไม่กรอกก็โหลดใบสรุปได้ (ในไฟล์เว้นจุดให้เขียนเอง) แค่ขึ้นบอกว่ายังขาดกี่ใบ"""
         user = User.objects.create_user('acc', 'acc@t.com', 'pw12345!')
         UserProfile.objects.create(user=user).company.add(BaseCompany.objects.get(code='SLC'))
         self.client.force_login(user)
@@ -173,7 +173,9 @@ class ExportDocumentCaseTests(TestCase):
         covers = page.context['cover_rows']
         self.assertTrue(covers)
         self.assertEqual(page.context['cover_missing_no'], len(covers))
-        self.assertIn('mine-summary-btn disabled', page.content.decode('utf-8'))
+        html = page.content.decode('utf-8')
+        self.assertNotIn('mine-summary-btn disabled', html)
+        self.assertIn('ยังไม่ได้กรอกลำดับที่ออก %d ใบปะหน้า' % len(covers), html)
         data = {'month': '2026-08', 'back': 'month=2026-08'}
         for i, c in enumerate(covers):
             data.update({'cover-origin-%d' % i: c['origin'], 'cover-dest-%d' % i: c['destination'],
@@ -181,7 +183,9 @@ class ExportDocumentCaseTests(TestCase):
         self.client.post('/exportDocument/mineSummary/covers/', data)
         page = self.client.get('/exportDocument/', {'month': '2026-08'})
         self.assertEqual(page.context['cover_missing_no'], 0)
-        self.assertNotIn('mine-summary-btn disabled', page.content.decode('utf-8'))
+        html = page.content.decode('utf-8')
+        self.assertNotIn('mine-summary-btn disabled', html)
+        self.assertNotIn('ยังไม่ได้กรอกลำดับที่ออก', html)
 
     def test_port_tab_sees_trips_weighed_at_its_station(self):
         """แท็บท่าเรือเรา = ที่ชั่งที่ท่าเรือนั้น ทุกต้นทาง (ถ้ากรองด้วยต้นทาง แท็บท่าเรือจะว่างเสมอ)"""

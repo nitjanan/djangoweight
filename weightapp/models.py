@@ -2062,7 +2062,10 @@ class ExpressFuelBillSync(models.Model):
 
 
 class ExportDocumentDayApproval(models.Model):
-    """หน้าเหมืองอนุมัติว่าเที่ยวส่งออกของ "วันหนึ่ง × ต้นทางหนึ่ง" ตรวจแล้วถูกต้อง (หน้า /exportDocument/)
+    """**เลิกใช้แล้ว (11 ธ.ค. 2569)** : เอาหน้า "ตรวจและอนุมัติเที่ยวรายวัน" ออกทั้งหมด ไม่มีโค้ดไหนอ่าน / เขียนตารางนี้แล้ว
+    เก็บโมเดลไว้เพื่อไม่ต้องทำ migration ลบตาราง (ข้อมูลเก่าใน production ยังอยู่) ถ้าจะลบจริงค่อยทำ migration แยก
+
+    หน้าเหมืองอนุมัติว่าเที่ยวส่งออกของ "วันหนึ่ง × ต้นทางหนึ่ง" ตรวจแล้วถูกต้อง (หน้า /exportDocument/)
 
     เก็บแค่การตัดสินใจของคน สถานะ "มีปัญหา / พร้อมอนุมัติ" ไม่เก็บ ระบบคำนวณสดทุกครั้งที่เปิดหน้า
     จะได้ไม่มีวันค้างไม่ตรงกับข้อมูลจริง
@@ -2211,6 +2214,37 @@ class ExportDocumentCoverNumber(models.Model):
 
     def __str__(self):
         return '%s %s -> %s : %s' % (self.month, self.origin, self.destination, self.doc_no)
+
+
+class ExportDocumentTripExclusion(models.Model):
+    """เที่ยวที่หน้าเหมืองบอกว่า "เป็นเที่ยวในประเทศ ไม่ใช่ส่งออก" (11 ธ.ค. 2569)
+
+    ดูจากใบชั่งอย่างเดียวแยกไม่ได้ว่าหินที่ขนไปท่าเรือเอาไปส่งออกหรือขายในประเทศ
+    เที่ยวในประเทศจึงหลุดเข้ารายงานส่งออกได้ หน้าเหมืองเลือก "ในประเทศ" ในคอลัมน์ K ของไฟล์กรอก นน.ปลายทาง
+    แล้วอัปโหลด (ขั้น ② หน้า /exportDocument/) ระบบจดไว้ที่นี่ แล้ว _exportDocumentBaseQuerySet ตัดเที่ยวนั้นออก
+    ทุกหน้า / ทุกไฟล์ที่อ่านเที่ยวส่งออกจึงไม่นับพร้อมกัน
+
+    ไม่แตะตาราง weight เลย ใบชั่งและประวัติการแก้อยู่ครบ
+    เปลี่ยนกลับเป็น "ส่งออก" = is_excluded เป็น False (ไม่ลบแถว จะได้รู้ว่าใครเคยติ๊ก / เปลี่ยนกลับ)
+    weight_id เก็บเป็นตัวเลขเฉย ๆ ไม่ผูก FK : ตาราง weight เป็นตารางเก่า ไม่อยากให้ตารางนี้ไปล็อกการแก้ / ลบใบชั่ง
+    """
+    id = models.AutoField(primary_key=True)
+    weight_id = models.IntegerField(unique=True, verbose_name="weight_id ของใบชั่ง")
+    is_excluded = models.BooleanField(default=True, verbose_name="ไม่นับในรายงานส่งออก (เป็นเที่ยวในประเทศ)")
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True,
+                                   related_name='export_trip_exclusions_created', verbose_name="ติ๊กครั้งแรกโดย")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="ติ๊กครั้งแรกเมื่อ")
+    updated_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True,
+                                   related_name='export_trip_exclusions_updated', verbose_name="แก้ล่าสุดโดย")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="แก้ล่าสุดเมื่อ")
+
+    class Meta:
+        db_table = 'export_document_trip_exclusion'
+        verbose_name = 'เที่ยวในประเทศ (ไม่นับในรายงานส่งออก)'
+        verbose_name_plural = 'เที่ยวในประเทศ (ไม่นับในรายงานส่งออก)'
+
+    def __str__(self):
+        return '%s %s' % (self.weight_id, 'ในประเทศ' if self.is_excluded else 'ส่งออก')
 
 
 class WeightMirror(models.Model):

@@ -160,11 +160,23 @@
               {% endfor %}
             </select>
           </div>
-          <div class="form-group col-md-6 mb-0 d-flex flex-wrap gap-2">
+          <div class="form-group col-md-3 mb-0">
+            <label for="source">แหล่งใบชั่ง</label>
+            <select class="form-select" id="source" name="source"
+                    title="เที่ยวที่ลงท่าเรือเรามีใบชั่ง 2 ใบ (ใบเหมือง + ใบท่าเรือ) จะนับจากใบไหน : เปลี่ยนแล้วชุดเที่ยวและยอดตันเปลี่ยน">
+              {% for value, label in sources %}
+                <option value="{{ value }}" {% if value == source %}selected{% endif %}>{{ forloop.counter }}. {{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          {# ดูข้อมูลอยู่แถวเดียวกับช่องเลือก · ลิงก์ไปหน้าอื่นแยกบรรทัดชิดขวา (รวมกลุ่มเดียวแล้วจอแคบปุ่มลอยขึ้นไปเหนือช่อง) #}
+          <div class="form-group col-md-3 mb-0">
             <button type="submit" class="btn btn-primary">
               <i class="fa-solid fa-magnifying-glass"></i> ดูข้อมูล
             </button>
-            <a class="btn btn-link ms-md-auto" href="{% url 'viewExportDocumentPayerOld' %}?month={{ selected_month }}">หน้าแบบเดิม</a>
+          </div>
+          <div class="col-12 d-flex flex-wrap gap-2 justify-content-end">
+            <a class="btn btn-link" href="{% url 'viewExportDocumentPayerOld' %}?month={{ selected_month }}">หน้าแบบเดิม</a>
             <a class="btn btn-outline-secondary" href="{% url 'viewExportDocument' %}?month={{ selected_month }}">
               <i class="fa-solid fa-arrow-left"></i> กลับหน้า Export เอกสาร
             </a>
@@ -180,10 +192,12 @@
     </div>
     {% elif plan %}
 
-    {% if not_approved %}
-    <div class="alert alert-light-warning">
-      หน้าเหมืองยังไม่อนุมัติ <strong>{{ not_approved }}</strong> ช่อง (วัน × ต้นทาง) ของเดือนนี้ ยอดตันอาจยังเปลี่ยนได้
-      (<a href="{% url 'viewExportDocumentApproval' %}?month={{ selected_month }}">ดูหน้าตรวจและอนุมัติ</a>)
+    {% if saved_source and saved_source != source %}
+    <div class="alert alert-warning source-changed">
+      <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+      กำลังดูแหล่ง <strong>{{ source_label }}</strong> แต่การแบ่งนามที่บันทึกไว้ใช้แหล่ง <strong>{{ saved_source_label }}</strong>
+      · ตันในการ์ดปรับตามยอดของแหล่งนี้แล้ว ทีมที่ไม่มีเที่ยวในแหล่งนี้หลุดออกจากการ์ด
+      · ไฟล์ ④ ด้านล่างยังออกตามที่บันทึกไว้ (แหล่ง{{ saved_source_label }}) จนกว่าจะกดบันทึก
     </div>
     {% endif %}
 
@@ -191,11 +205,12 @@
       {% csrf_token %}
       <input type="hidden" name="month" value="{{ selected_month }}">
       <input type="hidden" name="basis" value="{{ basis }}">
+      <input type="hidden" name="source" value="{{ source }}">
       <input type="hidden" name="cards" value="{{ plan.cards|length }}">
       {% if saved_cards %}
       <div class="alert alert-light-primary py-2 small">
         <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
-        โหลดการ์ดที่บันทึกไว้ของเดือนนี้ · บันทึกล่าสุด {{ saved_cards.updated_at|date:"j/n/Y H:i" }}
+        โหลดการ์ดที่บันทึกไว้ของเดือนนี้ (แหล่ง{{ saved_source_label }}) · บันทึกล่าสุด {{ saved_cards.updated_at|date:"j/n/Y H:i" }}
         {% if saved_cards.updated_by %}โดย {{ saved_cards.updated_by.get_full_name|default:saved_cards.updated_by.username }}{% endif %}
         · แก้แล้วกดบันทึกอีกครั้งเพื่อเก็บทับ
       </div>
@@ -612,7 +627,7 @@
           {% if not plan.can_add %}<span class="small text-muted align-self-center">ทุกต้นทางมีการ์ดแล้ว</span>{% endif %}
           {% if plan.cards %}
           <button type="submit" name="action" value="save" class="btn btn-success ms-md-auto" formaction="#export"
-                  onclick="return confirm('บันทึกทับการแบ่งนามของเดือน {{ selected_month|escapejs }} ทั้งหมด (เป้า + นามของแถวทีม) ?');">
+                  onclick="return confirm('บันทึกทับการแบ่งนามของเดือน {{ selected_month|escapejs }} ทั้งหมด (เป้า + นามของแถวทีม) ด้วยแหล่งใบชั่ง {{ source_label|escapejs }}{% if saved_source and saved_source != source %}\n\nเดิมบันทึกไว้ด้วยแหล่ง {{ saved_source_label|escapejs }} : บันทึกแล้วไฟล์ของทุกนามในเดือนนี้จะออกตามแหล่ง {{ source_label|escapejs }} แทน{% endif %} ?');">
             <i class="fa-solid fa-floppy-disk"></i> บันทึก
           </button>
           {% endif %}
@@ -634,7 +649,7 @@
     <div class="card" id="saved-summary">
       <div class="card-header">
         <h5 class="card-title mb-0">สรุปการแบ่งนามที่บันทึกไว้</h5>
-        <div class="small text-muted">จากต้นทางไหน ไปปลายทางไหน ให้นามไหนรับกี่ตัน · ไฟล์ด้านล่างออกตามตารางนี้</div>
+        <div class="small text-muted">จากต้นทางไหน ไปปลายทางไหน ให้นามไหนรับกี่ตัน · ไฟล์ด้านล่างออกตามตารางนี้{% if saved_source %} · แหล่งใบชั่ง {{ saved_source_label }}{% endif %}</div>
       </div>
       <div class="card-body trip-scroll">
         {% if summary.origins %}
@@ -681,7 +696,7 @@
     {% endwith %}
 
     <p class="small text-muted mb-1">ปุ่มด้านล่างออกไฟล์ตามที่<strong>บันทึกไว้ล่าสุด</strong> · แก้การ์ดแล้วต้องกดบันทึกก่อน ไฟล์ถึงจะเปลี่ยน</p>
-    {% include "exportDocument/_payerExportButtons.html" with plan=export_plan %}
+    {% include "exportDocument/_payerExportButtons.html" with plan=export_plan payer_source_label=saved_source_label %}
     {% endif %}
     {% endif %}
   </section>

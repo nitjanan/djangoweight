@@ -37,6 +37,14 @@
   .trip-num {
     text-align: right;
   }
+  /* ตารางรายเที่ยว (#trips) : แถวเตี้ยลง + กล่องสูงเกือบเต็มจอ ให้เห็นทีละ 20-30 แถว (หน้าละ 100 แถว)
+     #trips ทำให้ชนะกฎ padding ของธีม .table>:not(caption)>*>* และไม่กระทบตารางอื่นในหน้า */
+  #trips .trip-scroll { max-height: calc(100vh - 120px); }
+  #trips .trip-table > :not(caption) > * > * { padding: 0.2rem 0.5rem; }
+  #trips .trip-table .badge { padding: 0.2em 0.5em; }
+  #trips .trip-table thead .col-letter th { top: 27px; }   /* = ความสูงหัวตารางแถวแรกหลังลด padding */
+  /* ธีมมืด : app-dark.css ทำพื้นหัวตารางโปร่งใส หัวที่ค้างไว้ตอนเลื่อนเลยเห็นแถวทะลุ ใช้สีเดียวกับพื้นการ์ด */
+  [data-bs-theme=dark] .trip-table thead th { background: rgb(30, 30, 45); }
   /* ธีมมี 2 กฎที่ทับสไตล์ของ cell ต้องเขียนให้ specificity สูงกว่าถึงจะชนะ
        .table-striped>tbody>tr:nth-of-type(odd)>*  กำหนด color ทับ เฉพาะแถวคี่ (0,2,2)
          ถ้าเขียนสั้นกว่านี้ สีจะติดแค่แถวคู่ กลายเป็นแดงสลับเทา
@@ -77,6 +85,8 @@
     max-height: 15rem; overflow-y: auto; }
   .ifr-missing-list > li { padding: .4rem .6rem; margin-bottom: .35rem;
     background: #fff; border: 1px solid #f1d6d6; border-radius: .35rem; }
+  /* ธีมมืด : พื้นขาวของรายการในกล่องเตือนแสบตาและตัวหนังสือเทาอ่านไม่ออก */
+  [data-bs-theme=dark] .ifr-missing-list > li { background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.12); }
   .ifr-issue-bad  { border-left-color: #dc3545; background-color: rgba(220,53,69,.05); }
   .ifr-issue-bad  .ifr-issue-num { color: #dc3545; }
   .ifr-issue-warn { border-left-color: #fd7e14; background-color: rgba(253,126,20,.05); }
@@ -107,7 +117,8 @@
     text-decoration: line-through;
     opacity: 0.55;
   }
-  /* ประเภทการบรรทุกว่าง : ตาชั่งไม่ได้บันทึก นับเข้ารายงานแล้วแต่ต้องให้คนตรวจ ทาพื้นทั้งแถวให้เห็นชัด
+  /* ประเภทการบรรทุกว่าง / "รับเอง" ที่มีทีม : ไม่นับในรายงาน ขึ้นในตารางเฉพาะตอนกด "ดูเที่ยวเหล่านี้" ของคำเตือนนั้น
+     ทาพื้นทั้งแถวให้เห็นชัดว่าเป็นเที่ยวที่ไม่อยู่ในไฟล์
      ปิดลายสลับแถวของ table-striped ในแถวนี้ ไม่งั้นแถวคู่จะสีไม่เหมือนแถวคี่ */
   .trip-table > tbody > tr.trip-carry-empty > td {
     --bs-table-accent-bg: transparent;
@@ -288,7 +299,20 @@
             checkbox แยกคอลัมน์ของตัวเองพร้อมหัวข้อ ให้แถวเดียวกับ "ชนิดแร่/หิน" ชิดล่างตรงกัน
             (form ใช้ align-items-end) กล่อง checkbox สูงเท่าช่อง select จะได้อยู่บรรทัดเดียวกับ dropdown
           {% endcomment %}
-          <div class="form-group col-md-6">
+          <div class="form-group col-md-3">
+            <label for="source">
+              แหล่งใบชั่ง
+              <i class="fa-regular fa-circle-question text-muted"
+                 title="มีผลเฉพาะเที่ยวที่ไปท่าเรือเรา (เที่ยวละ 2 ใบ : ใบเหมือง + ใบท่าเรือ) &#10;1. เที่ยวตัดใบซ้ำ = แบบเดิม : หลังวันเปิดใช้ตาชั่งท่าเรือนับใบท่าเรือ ก่อนหน้านั้นนับใบเหมือง &#10;2. เหมืองต้นทาง = นับใบเหมือง ตัดใบท่าเรือ (นน.ปลายทางใช้ที่กรอกเองในไฟล์แก้ไขรายเที่ยว) &#10;3. แค่ท่าเรือ = นับใบท่าเรืออย่างเดียว เที่ยวที่ท่าเรือไม่มีใบจะไม่ขึ้น &#10;เที่ยวไปท่าเรือบริษัทอื่นใช้ใบเหมืองทุกแบบ, ปุ่ม Excel ออกไฟล์ตามแหล่งที่เลือก"></i>
+            </label>
+            <select class="form-select" id="source" name="source">
+              {% for value, label in source_options %}
+                <option value="{{ value }}" {% if value == selected_source %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="form-group col-md-3">
             <label class="d-block">ตัวเลือกเพิ่มเติม</label>
             <div class="d-flex flex-wrap align-items-center gap-3 export-doc-options">
               <div class="form-check mb-0">
@@ -299,16 +323,11 @@
             </div>
           </div>
 
-          <div class="form-group col-md-3 d-flex gap-2 justify-content-md-end">
+          <div class="form-group col-md-6 ms-auto d-flex gap-2 justify-content-md-end">
             <button type="submit" class="btn btn-primary" data-busy="กำลังโหลด...">
               <i class="fa-solid fa-magnifying-glass"></i> ดูข้อมูล
             </button>
-            <!-- ปุ่ม export ส่งตัวกรองชุดเดียวกับที่หน้าจอใช้อยู่ ไฟล์จะได้ตรงกับที่เห็น
-                 ส่งต่อทั้ง query string ไม่ไล่ระบุทีละตัว เพิ่มตัวกรองใหม่ทีหลังจะได้ไม่ลืมแก้ตรงนี้ -->
-            <a class="btn btn-success {% if over_limit %}disabled{% endif %}" data-busy-download="กำลังสร้างไฟล์รายงาน..."
-               href="{% url 'exportExcelExportDocument' %}?{{ request.GET.urlencode }}">
-              <i class="fa-solid fa-file-excel"></i> ไฟล์บัญชี (สรุปจ่าย / ปะหน้า)
-            </a>
+            {# ปุ่ม "ไฟล์บัญชี (สรุปจ่าย / ปะหน้า)" เอาออกแล้ว (ผู้ใช้สั่ง 2026-12-09) : ไฟล์บัญชีออกจากหน้าแบ่งนามแทน #}
             {# issue #137 : แบ่งตันหินให้นามที่จ่าย แล้วออกไฟล์ทีละนาม (ใช้ยอดทุกต้นทาง จึงมีเฉพาะแท็บที่เห็นทุกต้นทาง) #}
             {% if tab_sees_all %}
             <a class="btn btn-outline-success" href="{% url 'viewExportDocumentPayer' %}?month={{ selected_month }}">
@@ -317,6 +336,20 @@
             {% endif %}
           </div>
         </form>
+        {% if filter_conflict %}
+        <div class="alert alert-info mt-3 mb-0 export-filter-conflict">
+          <i class="fa-solid fa-circle-info"></i> {{ filter_conflict }}
+        </div>
+        {% endif %}
+        {% if not source_is_default %}
+        {# แจ้งไว้ตลอดว่ากำลังดูแหล่งอื่น : ตัวเลขบนจอและในไฟล์จะไม่เท่ากับแบบเดิม กันคนลืมว่าสลับไว้ #}
+        <div class="alert alert-warning mt-3 mb-0 export-source-alert">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+          กำลังดูแหล่งใบชั่ง <b>{{ source_label }}</b> : เที่ยวไปท่าเรือเรานับจาก{% if selected_source == 'mine' %}ใบเหมือง (ตัดใบท่าเรือ){% else %}ใบท่าเรืออย่างเดียว (ตัดใบเหมือง){% endif %}
+          ปุ่ม Excel ของแผงหน้าเหมือง (ไฟล์แก้ไขรายเที่ยว, ใบสรุปหน้าเหมือง) ออกไฟล์ตามแหล่งนี้
+          หน้าแบ่งนามมีช่องเลือกแหล่งของตัวเอง (ไฟล์ของนามออกตามแหล่งที่บันทึกการแบ่งนามไว้)
+        </div>
+        {% endif %}
       </div>
     </div>
 
@@ -334,24 +367,17 @@
     </div>
     {% endif %}
 
-    {% if over_limit %}
-    <div class="alert alert-danger">
-      เดือนนี้มี {{ summary.trip_count|intcomma }} เที่ยว เกินที่ไฟล์ template รองรับ ({{ max_trips|intcomma }} เที่ยว)
-      กรุณาเลือกท่าปลายทางหรือทีมรถร่วมเพิ่ม เพื่อลดจำนวนแถวก่อน export
-    </div>
-    {% endif %}
-
     {% comment %}
     issue #136 : ขั้นตอนของหน้าเหมือง เรียงตามงานจริง
       ① โหลดไฟล์กรอก นน.ปลายทาง (เลือกเฉพาะเที่ยวที่ขาดได้)  ② อัปโหลด แล้วยืนยัน  ③ ออกใบสรุปหน้าเหมืองส่งบัญชี
     ตารางเส้นทางด้านบนนับสดจากฐานข้อมูล ยืนยันการอัปโหลดแล้วตัวเลข "ขาด" ลดลงเอง
-    ไฟล์บัญชี (สรุปจ่าย / ปะหน้า) คือปุ่มเขียวข้างตัวกรอง เป็นขั้นต่อจากนี้ของฝ่ายบัญชี
+    ขั้นต่อจากนี้ของฝ่ายบัญชีคือหน้าแบ่งนามที่จ่าย (ปุ่มข้างตัวกรอง) ซึ่งออกไฟล์บัญชีทีละนาม
     {% endcomment %}
     <div class="card">
       <div class="card-header">
         <h5 class="card-title mb-0">หน้าเหมือง : กรอกน้ำหนักปลายทาง แล้วออกใบสรุป</h5>
         <p class="text-muted mb-0 mt-1" style="font-size: 0.85rem;">
-          ① โหลดไฟล์กรอก นน.ปลายทาง → ② อัปโหลด แล้วกดยืนยัน → ③ ตรวจและอนุมัติเที่ยวรายวัน → ④ กรอก "ที่" ใบปะหน้า → ⑤ ออกใบสรุปหน้าเหมือง ส่งให้บัญชี
+          ① โหลดไฟล์กรอก นน.ปลายทาง → ② อัปโหลด แล้วกดยืนยัน → ③ กรอกลำดับที่ออกใบปะหน้า → ④ ออกใบสรุปหน้าเหมือง ส่งให้บัญชี
         </p>
       </div>
       <div class="card-body">
@@ -428,6 +454,10 @@
                  href="{% url 'exportExcelTripEdit' %}?{{ route_query }}">
                 ทุกเที่ยว
               </a>
+            </div>
+            {# คอลัมน์ K ของไฟล์กรอก : ติ๊กเที่ยวในประเทศที่หลุดเข้ามา ไม่ลบใบชั่ง แค่ไม่นับ (ExportDocumentTripExclusion) #}
+            <div class="small text-muted mt-1">
+              เที่ยวไหนไม่ใช่ส่งออก ให้เลือก "ในประเทศ" ในคอลัมน์ K ของไฟล์ แล้วอัปโหลดกลับ ระบบจะไม่นับเที่ยวนั้น (ใบชั่งไม่ถูกลบ)
             </div>
           </div>
           <div class="col-md-7">
@@ -515,26 +545,14 @@
         {% endif %}
 
         <hr>
-        <div class="d-flex flex-wrap align-items-center gap-2">
-          <div class="small text-muted w-100">③ ตรวจเที่ยวทีละวัน แยกต้นทาง แล้วกดอนุมัติ (เปิดเป็นหน้าแยก)</div>
-          {% if approval_available %}
-          <a class="btn btn-primary" href="{% url 'viewExportDocumentApproval' %}?month={{ selected_month }}">
-            <i class="fa-solid fa-clipboard-check"></i> ตรวจและอนุมัติเที่ยวรายวัน
-          </a>
-          {% else %}
-          <span class="small text-muted">แท็บนี้อนุมัติไม่ได้ (แท็บท่าเรือเห็นเที่ยวไม่ครบทั้งต้นทาง) ให้อนุมัติจากแท็บเหมือง</span>
-          {% endif %}
-        </div>
-
-        <hr>
         {% if cover_rows %}
-        <div class="small text-muted">④ กรอก "ที่" ของใบปะหน้าทุกใบ แล้วกดบันทึก (วันที่ใส่หรือไม่ก็ได้)</div>
+        <div class="small text-muted">③ กรอกลำดับที่ออก / วันที่ ของใบปะหน้า แล้วกดบันทึก (ไม่กรอกก็ได้ ช่องที่ว่างจะเว้นจุดในใบปะหน้าให้เขียนเอง)</div>
         {% if cover_rows %}
         {# ที่ / วันที่ ของใบปะหน้า : บันทึกเก็บไว้รายเดือน ออกไฟล์แล้วขึ้นในใบปะหน้า (ยังไม่กรอก = เว้นจุดให้เขียนเอง) #}
         <details class="mt-2 mb-3" id="mine-covers" {% if cover_missing_no %}open{% endif %}>
           <summary class="small">
-            ที่ / วันที่ ของใบปะหน้า เดือนนี้ ·
-            <span class="{% if cover_missing_no %}text-warning{% else %}text-success{% endif %}">กรอก "ที่" แล้ว {{ cover_filled }}/{{ cover_rows|length }} ใบ</span>
+            ลำดับที่ออก / วันที่ ของใบปะหน้า เดือนนี้ ·
+            <span class="{% if cover_missing_no %}text-warning{% else %}text-success{% endif %}">กรอกลำดับที่ออกแล้ว {{ cover_filled }}/{{ cover_rows|length }} ใบ</span>
           </summary>
           <form method="post" action="{% url 'saveMineSummaryCovers' %}" class="mt-2">
             {% csrf_token %}
@@ -545,7 +563,7 @@
               <thead>
                 <tr>
                   <th style="min-width: 16rem">ใบปะหน้า (ต้นทาง → ปลายทาง)</th>
-                  <th>ที่</th>
+                  <th>ลำดับที่ออก</th>
                   <th>วันที่</th>
                 </tr>
               </thead>
@@ -567,7 +585,7 @@
             </table>
             </div>
             <div class="d-flex flex-wrap gap-2 align-items-center">
-              <button type="submit" class="btn btn-sm btn-primary"><i class="fa-solid fa-floppy-disk"></i> บันทึกที่ / วันที่</button>
+              <button type="submit" class="btn btn-sm btn-primary"><i class="fa-solid fa-floppy-disk"></i> บันทึกลำดับที่ออก / วันที่</button>
               {% if cover_rows|length > 1 %}
               <button type="button" class="btn btn-sm btn-outline-secondary cover-same-date"
                       title="เอาวันที่ของใบแรกที่กรอกไว้ ใส่ให้ทุกใบ">ใช้วันที่เดียวกันทุกใบ</button>
@@ -579,14 +597,14 @@
         {% endif %}
         {% endif %}
         <div class="d-flex flex-wrap align-items-center gap-2">
-          <div class="small text-muted w-100">{% if cover_rows %}⑤{% else %}④{% endif %} ออกใบสรุปหน้าเหมือง ส่งให้บัญชี (ต่อเหมือง : หนังสือสรุปยอด · ต่อเส้นทาง : รายเที่ยว + ใบปะหน้า)</div>
-          {# ต้องบันทึก "ที่" ครบทุกใบปะหน้าก่อน (ไฟล์อ่านจากที่บันทึกไว้) · แก้ในฟอร์มแล้วยังไม่บันทึก JS ปิดปุ่มไว้ #}
-          <a class="btn btn-success mine-summary-btn {% if cover_missing_no %}disabled{% endif %}" data-busy-download="กำลังทำใบสรุปหน้าเหมือง..."
-             href="{% url 'exportExcelMineSummary' %}?{{ route_query }}" {% if cover_missing_no %}aria-disabled="true" tabindex="-1"{% endif %}>
+          <div class="small text-muted w-100">{% if cover_rows %}④{% else %}③{% endif %} ออกใบสรุปหน้าเหมือง ส่งให้บัญชี (ต่อเหมือง : หนังสือสรุปยอด · ต่อเส้นทาง : รายเที่ยว + ใบปะหน้า)</div>
+          {# "ที่" ไม่บังคับ : ใบไหนยังไม่กรอก ในไฟล์เว้นจุดให้เขียนเอง (ไฟล์อ่านจากที่บันทึกไว้) · แก้ในฟอร์มแล้วยังไม่บันทึก JS ปิดปุ่มไว้ #}
+          <a class="btn btn-success mine-summary-btn" data-busy-download="กำลังทำใบสรุปหน้าเหมือง..."
+             href="{% url 'exportExcelMineSummary' %}?{{ route_query }}">
             <i class="fa-solid fa-file-excel"></i> ใบสรุปหน้าเหมือง
           </a>
           <span class="small text-warning mine-summary-wait {% if not cover_missing_no %}d-none{% endif %}">
-            {% if cover_missing_no %}ยังไม่ได้กรอก "ที่" {{ cover_missing_no }} ใบปะหน้า — กรอกในข้อ ④ แล้วกดบันทึกก่อน{% endif %}
+            {% if cover_missing_no %}ยังไม่ได้กรอกลำดับที่ออก {{ cover_missing_no }} ใบปะหน้า — โหลดได้ ในไฟล์จะเว้นจุดให้เขียนเอง{% endif %}
           </span>
           {% if route_totals.no_dest_weight %}
           <span class="text-danger small">ยังขาด นน.ปลายทาง {{ route_totals.no_dest_weight|intcomma }} เที่ยว — ใบสรุปจะเตือนไว้ ยังไม่ควรส่งบัญชี</span>
@@ -722,7 +740,7 @@
 
         {% comment %}
           ทีมรถร่วม แต่ประเภทการบรรทุกเป็น "รับเอง" บนเส้นทางที่มีใบราคา : น่าจะกดผิดที่ตาชั่ง (ดู EXPORT_DOC_SELF_PICKUP)
-          ไม่นับในรายงานตามกติกาเดิม แค่เตือนให้เห็น ไม่บล็อกการอนุมัติ / การออกไฟล์
+          ไม่นับในรายงานตามกติกาเดิม แค่เตือนให้เห็น ไม่บล็อกการออกไฟล์
         {% endcomment %}
         {% if summary.self_pickup_count %}
         <div class="ifr-issue ifr-issue-warn mb-3">
@@ -879,6 +897,36 @@
         แต่ต้องโชว์ไว้ เผื่อเป็นเส้นทางที่ต้องจ่ายจริงแต่ยังไม่ได้ตั้ง จะได้ไม่หายไปเงียบ ๆ
         สีเทา ไม่ใช่สีแดง เพราะไม่ได้ทำให้เงินในไฟล์ผิด
         {% endcomment %}
+        {% comment %}
+          เที่ยวที่หน้าเหมืองติ๊กเป็น "ในประเทศ" ในไฟล์กรอก (คอลัมน์ K) : ไม่นับในรายงาน ทุกหน้า / ทุกไฟล์
+          โชว์ไว้ให้รู้ว่ามีเที่ยวถูกตัดด้วยมือ ใครเป็นคนติ๊กดูได้จากตาราง export_document_trip_exclusion
+          สีเทา เพราะเป็นสิ่งที่หน้าเหมืองตั้งใจทำ ไม่ใช่ข้อมูลผิด
+        {% endcomment %}
+        {% if summary.domestic_count %}
+        <div class="ifr-issues mt-3">
+          <div class="ifr-issue ifr-issue-info">
+            <div class="ifr-issue-num">{{ summary.domestic_count|intcomma }} เที่ยว</div>
+            <div class="ifr-issue-body">
+              <div class="ifr-issue-title">หน้าเหมืองติ๊กเป็นเที่ยวในประเทศ — ไม่นับในรายงานและไม่อยู่ในไฟล์</div>
+              <div class="ifr-issue-text">
+                เที่ยวเหล่านี้ถูกเลือก "ในประเทศ" ในคอลัมน์ K ของไฟล์กรอก นน.ปลายทาง ใบชั่งยังอยู่ครบ แค่ไม่นับในรายงานส่งออก<br />
+                <strong>ถ้าติ๊กผิด:</strong> โหลดไฟล์กรอกแบบ "ทุกเที่ยว" เที่ยวเหล่านี้อยู่ท้ายไฟล์
+                เปลี่ยนคอลัมน์ K เป็น "ส่งออก" แล้วอัปโหลดกลับ เที่ยวจะกลับเข้ารายงาน<br />
+                <a class="btn btn-sm btn-outline-secondary mt-1" href="?{% if problem_query %}{{ problem_query }}&amp;{% endif %}problem=domestic#trips">ดูเที่ยวเหล่านี้</a>
+                <ul class="ifr-missing-list">
+                  {% for origin, trips in domestic_by_origin %}
+                  <li>
+                    <span class="fw-semibold">{{ origin }}</span>
+                    <span class="text-muted small">— {{ trips|intcomma }} เที่ยว</span>
+                  </li>
+                  {% endfor %}
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        {% endif %}
+
         {% if rate_stats.off_route_trips %}
         <div class="ifr-issues mt-3">
           <div class="ifr-issue ifr-issue-info">
@@ -996,7 +1044,8 @@
         {% endif %}
         <p class="text-muted mb-0 mt-1" style="font-size: 0.85rem;">
           หัวตารางเรียงตามคอลัมน์ A-M ของ sheet "บันทึกรายเที่ยว" ในไฟล์ รายเที่ยว_template_v11.xlsx |
-          ช่องพื้นเหลืองคือช่องที่ยังไม่มีข้อมูลใน db
+          ตัวแดง = ต้องเติมเองในไฟล์ (ไม่ระบุทีม, ไม่มีราคาน้ำมัน, ไม่เข้าช่วงน้ำหนัก) |
+          แถวพื้นเหลือง = เที่ยวที่ไม่นับในรายงาน (ขึ้นเฉพาะตอนกด "ดูเที่ยวเหล่านี้" ในแถบแจ้งเตือน)
         </p>
       </div>
       <div class="card-body">
@@ -1032,7 +1081,7 @@
             </thead>
             <tbody>
               {% for r in rows %}
-              <tr class="{% if r.is_cancel %}trip-cancel{% endif %} {% if r.carry_empty or r.self_pickup %}trip-carry-empty{% endif %}">
+              <tr class="{% if r.is_cancel %}trip-cancel{% endif %} {% if r.carry_empty or r.self_pickup or r.domestic %}trip-carry-empty{% endif %}">
                 <td>
                   <span class="badge {% if r.case == '1' %}bg-primary{% else %}bg-secondary{% endif %}"
                         title="{{ r.case_label }}">{{ r.case_label }}</span>
@@ -1458,7 +1507,7 @@
     form.addEventListener('input', function () {
       btn.classList.add('disabled');
       btn.setAttribute('aria-disabled', 'true');
-      wait.textContent = 'แก้ที่ / วันที่ แล้วยังไม่ได้บันทึก — กด "บันทึกที่ / วันที่" ก่อนโหลด';
+      wait.textContent = 'แก้ลำดับที่ออก / วันที่ แล้วยังไม่ได้บันทึก — กด "บันทึกลำดับที่ออก / วันที่" ก่อนโหลด';
       wait.classList.remove('d-none');
     });
   })();
@@ -1472,5 +1521,61 @@
       btn.closest('form').dispatchEvent(new Event('input'));
     });
   });
+</script>
+{{ station_case_counts|json_script:"station-case-counts" }}
+<script>
+  // ตัวกรองห้ามขัดกัน (ฝั่ง server เช็กซ้ำอีกชั้นใน _exportDocumentQuerySet)
+  //  - "ชั่งที่" กับ "ส่งออกลงท่าเรือ" : ปิดตัวเลือกที่ได้ 0 เที่ยว (เช่น ตาชั่งท่าเรือ + ลงท่าเรือบริษัทอื่น)
+  //    จำนวนเที่ยวมาจาก server นับด้วยเงื่อนไขเดียวกับตาราง (เดือน ทีม หิน ยกเลิก เส้นทาง แหล่งใบชั่ง)
+  //  - "แหล่งใบชั่ง" มีผลแค่เที่ยวลงท่าเรือของบริษัท : เลือกลงท่าเรือบริษัทอื่น = ปิดไว้ (ใช้แบบเดิม)
+  //  - เปลี่ยนแหล่งใบชั่ง = ชุดเที่ยวเปลี่ยน จำนวนด้านบนใช้ไม่ได้แล้ว จึงโหลดหน้าใหม่ทันที
+  (function () {
+    var dataEl = document.getElementById('station-case-counts');
+    var bws = document.getElementById('bws');
+    var kase = document.getElementById('case');
+    var source = document.getElementById('source');
+    if (!dataEl || !bws || !kase || !source) { return; }
+    var counts = JSON.parse(dataEl.textContent) || {};
+    var OTHER = '{{ case_other_port }}';
+
+    function countOf(station, caseValue) {
+      var c = counts[station] || {};
+      if (caseValue) { return c[caseValue] || 0; }
+      return Object.keys(c).reduce(function (s, k) { return s + c[k]; }, 0);
+    }
+    function totalOf(caseValue) {
+      return Object.keys(counts).reduce(function (s, st) { return s + countOf(st, caseValue); }, 0);
+    }
+    // เก็บป้ายเดิมไว้ เติมจำนวนเที่ยวต่อท้ายในวงเล็บใหม่ทุกครั้ง (ไม่ใส่คำว่าเที่ยว ช่องแคบ ชื่อจะโดนตัด)
+    Array.prototype.forEach.call(kase.options, function (o) { o.dataset.label = o.textContent.trim(); });
+    Array.prototype.forEach.call(bws.options, function (o) { o.dataset.label = o.textContent.trim(); });
+
+    function refresh() {
+      var station = bws.value, caseValue = kase.value;
+      Array.prototype.forEach.call(kase.options, function (o) {
+        if (!o.value) { return; }
+        var n = station ? countOf(station, o.value) : totalOf(o.value);
+        o.textContent = o.dataset.label + ' (' + n.toLocaleString() + ')';
+        o.disabled = n === 0;
+      });
+      Array.prototype.forEach.call(bws.options, function (o) {
+        if (!o.value) { return; }
+        var n = countOf(o.value, caseValue);
+        o.textContent = o.dataset.label + ' (' + n.toLocaleString() + ')';
+        // ไม่เลือกเคส = ตาชั่งที่ 0 เที่ยวยังเลือกได้ (ไว้ดูกล่องเตือน เช่น เส้นทางยังไม่มีราคา)
+        o.disabled = !!caseValue && n === 0;
+      });
+      var sourceOff = caseValue === OTHER;
+      source.disabled = sourceOff;
+      source.title = sourceOff ? 'ดูเฉพาะเที่ยวลงท่าเรือบริษัทอื่น : มีแต่ใบเหมือง แหล่งใบชั่งไม่มีผล' : '';
+    }
+    bws.addEventListener('change', refresh);
+    kase.addEventListener('change', refresh);
+    source.addEventListener('change', function () {
+      var btn = source.form.querySelector('button[type="submit"]');
+      if (source.form.requestSubmit) { source.form.requestSubmit(btn); } else { source.form.submit(); }
+    });
+    refresh();
+  })();
 </script>
 {% endblock %}

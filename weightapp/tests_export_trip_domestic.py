@@ -16,7 +16,7 @@ from django.test import RequestFactory, TestCase, override_settings
 
 from weightapp import tests_export_document_case as case_tests
 from weightapp import views
-from weightapp.models import ExportDocumentTripExclusion, UserProfile, Weight, WeightHistory
+from weightapp.models import BaseCompany, ExportDocumentTripExclusion, UserProfile, Weight, WeightHistory
 
 DOMESTIC = views.EXPORT_DOC_TRIP_KIND_DOMESTIC
 EXPORT = views.EXPORT_DOC_TRIP_KIND_EXPORT
@@ -32,10 +32,16 @@ class ExportTripDomesticTests(TestCase):
     def setUp(self):
         cache.clear()
         self.user = User.objects.create_user('mine', 'mine@t.com', 'pw12345!')
-        UserProfile.objects.create(user=self.user)
+        # อัปโหลด / ยืนยันเช็คว่าแท็บใน session ผูกกับผู้ใช้จริง
+        roi, _ = BaseCompany.objects.get_or_create(code='ROI', defaults={'name': 'ร้อยเกาะ', 'biz_id': 1})
+        self.profile = UserProfile.objects.create(user=self.user)
+        self.profile.company.add(roi)
         self.client.force_login(self.user)
+        self.switchTab('ROI')
+
+    def switchTab(self, code):
         session = self.client.session
-        session['company_code'] = 'ROI'
+        session['company_code'] = code
         session.save()
 
     # ---------- ตัวช่วย ----------
@@ -219,3 +225,34 @@ class ExportTripDomesticTests(TestCase):
         page = self.client.get('/exportDocument/', {'month': '2026-08'})
         self.assertEqual(page.context['summary']['domestic_count'], 0)
         self.assertNotIn('หน้าเหมืองติ๊กเป็นเที่ยวในประเทศ', page.content.decode('utf-8'))
+
+    # ---------- แท็บ : แก้ได้เฉพาะเที่ยวในแท็บของตัวเอง ----------
+
+    def test_tab_not_linked_to_user_cannot_upload(self):
+        """ใส่รหัสแท็บอะไรลง session ก็ได้ : แท็บที่ไม่ได้ผูกกับผู้ใช้ อ่านไฟล์ไม่ได้เลย"""
+        wb = self.fillFile(month='2026-08')
+        ws = wb[views.EXPORT_DOC_EDIT_SHEET]
+        ws.cell(self.rowOf(ws, 30), KIND_COL).value = DOMESTIC
+        self.switchTab('STPS')
+        self.assertEqual(self.upload(wb), {})
+
+    def test_trip_outside_the_tab_is_rejected(self):
+        """แท็บท่าเรือสุราษฎร์เห็นแค่เที่ยวที่ชั่งที่ P1V : เที่ยว 30 (ชั่งที่เหมือง) ติ๊กไม่ได้"""
+        wb = self.fillFile(month='2026-08')
+        ws = wb[views.EXPORT_DOC_EDIT_SHEET]
+        ws.cell(self.rowOf(ws, 30), KIND_COL).value = DOMESTIC
+        ws.cell(self.rowOf(ws, 10), KIND_COL).value = DOMESTIC
+        self.profile.company.add(BaseCompany.objects.get(code='STPS'))
+        self.switchTab('STPS')
+        pending = self.upload(wb)
+        self.assertEqual([c['weight_id'] for c in pending['changes']], [10])
+        self.assertEqual(pending['error_count'], 1)
+        self.assertIn('weight_id 30 ไม่ได้อยู่ในแท็บ', pending['errors'][0])
+
+    def test_confirm_rechecks_the_tab(self):
+        """พรีวิวจากแท็บร้อยเกาะ แล้วสลับไปแท็บท่าเรือก่อนกดยืนยัน : เที่ยวนอกแท็บถูกข้าม"""
+        self.setKind(30, DOMESTIC)
+        self.profile.company.add(BaseCompany.objects.get(code='STPS'))
+        self.switchTab('STPS')
+        self.client.post('/exportDocument/edit/confirm/')
+        self.assertFalse(ExportDocumentTripExclusion.objects.exists())

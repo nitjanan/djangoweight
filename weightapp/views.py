@@ -15654,6 +15654,22 @@ def exportExcelTripEdit(request):
     return _exportDocumentMarkDownloadDone(request, response)
 
 
+def _exportDocumentTripEditScope(request, own_port_bws):
+    """ขอบเขตที่ไฟล์กรอก นน.ปลายทาง แก้ได้ : คืน (Q ของแท็บ, ข้อความ error) ใช้ทั้งตอนอัปโหลดและตอนยืนยัน
+
+    แท็บใน session ต้องเป็นแท็บที่ผูกกับผู้ใช้จริง (setSessionCompany ใส่รหัสอะไรก็ได้)
+    และใบชั่งต้องอยู่ในแท็บนั้น (กติกาเดียวกับที่หน้าเห็น _exportDocumentTabOriginQ)
+    ไม่งั้นคนแท็บเหมืองหนึ่งอัปไฟล์ไปแก้น้ำหนัก / ติ๊กในประเทศ เที่ยวของเหมืองอื่นได้
+    """
+    company_code = request.session.get('company_code')
+    if not _userHasCompanyTab(request.user, company_code):
+        return None, 'แท็บบริษัทที่เปิดอยู่ไม่ได้อยู่ในสิทธิ์ของผู้ใช้นี้'
+    tab_q, tab_no_origin = _exportDocumentTabOriginQ(company_code, own_port_bws, _exportDocumentOtherBwsIds())
+    if tab_no_origin:
+        return None, 'แท็บนี้ยังไม่มีต้นทางที่ผูกไว้ จึงยังแก้เที่ยวไม่ได้'
+    return tab_q, ''
+
+
 @login_required(login_url='login')
 def uploadTripEdit(request):
     """อ่านไฟล์ที่แก้แล้ว เทียบกับ db แล้วพักรายการที่จะเปลี่ยนไว้ใน session เพื่อให้ดูก่อนยืนยัน
@@ -15664,6 +15680,10 @@ def uploadTripEdit(request):
     upload = request.FILES.get('trip_edit_file')
     if not upload:
         messages.error(request, 'ยังไม่ได้เลือกไฟล์')
+        return redirect('viewExportDocument')
+    tab_q, scope_error = _exportDocumentTripEditScope(request, _exportDocumentOwnPortBwsIds())
+    if scope_error:
+        messages.error(request, 'ยังไม่ได้อ่านไฟล์ : %s' % scope_error)
         return redirect('viewExportDocument')
 
     _exportProgressSweep()
@@ -15746,6 +15766,9 @@ def uploadTripEdit(request):
         weight = Weight.objects.filter(pk=weight_id).first()
         if weight is None:
             errors.append('แถว %s : ไม่พบ weight_id %s ในระบบ' % (row, weight_id))
+            continue
+        if not Weight.objects.filter(pk=weight_id).filter(tab_q).exists():
+            errors.append('แถว %s : weight_id %s ไม่ได้อยู่ในแท็บบริษัทที่เปิดอยู่' % (row, weight_id))
             continue
         # กันอัปไฟล์ผิดแล้วไปแก้เที่ยวที่ไม่ได้อยู่ในขอบเขตของหน้านี้
         if weight.bws_id not in allowed_bws or not _exportDocumentCarryCounted(weight.carry_type_name):
@@ -15838,7 +15861,15 @@ def confirmTripEdit(request):
         messages.error(request, 'ไม่มีรายการรอยืนยัน')
         return redirect('viewExportDocument')
 
-    allowed_bws = set(_exportDocumentOwnPortBwsIds()) | set(_exportDocumentOtherBwsIds())
+    own_port_bws = _exportDocumentOwnPortBwsIds()
+    # เช็คแท็บซ้ำตอนยืนยัน : รายการที่พักไว้ใน session อาจมาจากแท็บอื่น (สลับแท็บระหว่างพรีวิว)
+    tab_q, scope_error = _exportDocumentTripEditScope(request, own_port_bws)
+    if scope_error:
+        messages.error(request, 'ยังไม่ได้บันทึก : %s' % scope_error)
+        return redirect('viewExportDocument')
+    in_tab = set(Weight.objects.filter(pk__in=[c['weight_id'] for c in changes])
+                 .filter(tab_q).values_list('weight_id', flat=True))
+    allowed_bws = set(own_port_bws) | set(_exportDocumentOtherBwsIds())
     applied = 0
     skipped = 0
     marked_domestic = 0
@@ -15849,6 +15880,7 @@ def confirmTripEdit(request):
             weight = Weight.objects.filter(pk=change['weight_id']).first()
             # ตรวจซ้ำอีกรอบ เผื่อมีคนแก้ระหว่างที่ค้างพรีวิวอยู่
             if (weight is None
+                    or weight.pk not in in_tab
                     or weight.bws_id not in allowed_bws
                     or not _exportDocumentCarryCounted(weight.carry_type_name)):
                 skipped += 1

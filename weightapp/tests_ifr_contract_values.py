@@ -333,6 +333,21 @@ class TripReportRateSheetColumnTests(SimpleTestCase):
         self.assertEqual(ws['J5'].value, 15.0)          # ปรับค่าขนส่ง
         self.assertIsNone(ws['L5'].value)               # มีค่าสัญญาครบ ไม่มีหมายเหตุ
 
+    def test_weight_range_header_and_dropdown_list(self):
+        """D = ช่วงน้ำหนักที่แบก · dropdown (รายการมาตรฐาน!E2:E302) = ชื่อช่วงจากหน้าจัดการช่วงน้ำหนัก ไม่ใช่รายการพิมพ์มือเดิม"""
+        workbook = self.writeSheet([self.rateRow(weight_carried='0-35')])
+        views._exportDocumentWeightRangeList(workbook, ['0-35', '35.01-40', 'เหมาทุกน้ำหนัก'])
+        calc = workbook[views.EXPORT_DOC_RATE_SHEET]
+        self.assertEqual(calc['D4'].value, 'ช่วงน้ำหนักที่แบก')
+        self.assertNotIn('แบก นน.', calc['A3'].value)
+        self.assertIn('ช่วงน้ำหนักที่แบก', calc['A3'].value)
+        std = workbook[views.EXPORT_DOC_STD_LIST_SHEET]
+        self.assertEqual(std['E1'].value, 'ช่วงน้ำหนักที่แบก')
+        self.assertEqual([std.cell(row=r, column=5).value for r in range(2, 6)],
+                         ['0-35', '35.01-40', 'เหมาทุกน้ำหนัก', None])   # รายการเดิม (แบก นน. ...) ถูกล้าง
+        self.assertIsNone(std['E302'].value)
+        self.assertEqual(calc['D5'].value, '0-35')
+
     def test_key_formula_is_not_overwritten(self):
         ws = self.writeSheet([self.rateRow()])[views.EXPORT_DOC_RATE_SHEET]
         self.assertTrue(ws['K5'].value.startswith('=IF(OR($A5="",$B5="",$C5="",$D5="",$E5="")'))

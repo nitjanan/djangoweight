@@ -4,7 +4,7 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.views.decorators.cache import cache_page
-from weightapp.models import Weight, Production, BaseLossType, ProductionLossItem, BaseMill, BaseLineType, ProductionGoal, StoneEstimate, StoneEstimateItem, BaseStoneType, BaseTimeEstimate, BaseCustomer, BaseSite, WeightHistory, BaseTransport, BaseCar, BaseScoop, BaseCarTeam, BaseCar, BaseDriver, BaseCarRegistration, BaseJobType, BaseCustomerSite, UserScale, BaseMachineType, BaseCompany, UserProfile, BaseSEC, SetWeightOY, SetCompStone, SetPatternCode, Stock, StockStone, StockStoneItem, BaseStockSource, ApproveWeight, SetLineMessaging, GasPrice, BaseSiteStore, PortStock, PortStockStone, PortStockStoneItem, ProductionMachineItem, BaseWeightRange, LoadingRate, LoadingRateLoc, LoadingRateItem, WeightDelivery, BaseWeightStation, DeliveryOrder, BaseAPI, AppRelease, ClientUpdateLog, BaseCompanyMapBaseCustomer , InternationalFreightRate, InternationalFreightRateTeam, InternationalFreightRateFuelPrice, CarryingweightRate, InternationalFreightRateStatus, INTERNATIONAL_FREIGHT_RATE_FIRST_DATE, InternationalFreightRateApproval, ExOEINVH, ExOEINVD, ExpressFuelBillLine, ExpressFuelBillSync, BaseCompanyMapCustomerAlias, EXPORT_DOC_OWN_PORT_CUSTOMERS_CACHE_KEY, ExportDocumentDayApproval, ExportDocumentPayerAllocation, ExportDocumentPayerRowAllocation, ExportDocumentPayerCardSet, ExportDocumentCoverNumber
+from weightapp.models import Weight, Production, BaseLossType, ProductionLossItem, BaseMill, BaseLineType, ProductionGoal, StoneEstimate, StoneEstimateItem, BaseStoneType, BaseTimeEstimate, BaseCustomer, BaseSite, WeightHistory, BaseTransport, BaseCar, BaseScoop, BaseCarTeam, BaseCar, BaseDriver, BaseCarRegistration, BaseJobType, BaseCustomerSite, UserScale, BaseMachineType, BaseCompany, UserProfile, BaseSEC, SetWeightOY, SetCompStone, SetPatternCode, Stock, StockStone, StockStoneItem, BaseStockSource, ApproveWeight, SetLineMessaging, GasPrice, BaseSiteStore, PortStock, PortStockStone, PortStockStoneItem, ProductionMachineItem, BaseWeightRange, LoadingRate, LoadingRateLoc, LoadingRateItem, WeightDelivery, BaseWeightStation, DeliveryOrder, BaseAPI, AppRelease, ClientUpdateLog, BaseCompanyMapBaseCustomer , InternationalFreightRate, InternationalFreightRateTeam, InternationalFreightRateFuelPrice, CarryingweightRate, InternationalFreightRateStatus, INTERNATIONAL_FREIGHT_RATE_FIRST_DATE, InternationalFreightRateApproval, ExOEINVH, ExOEINVD, ExpressFuelBillLine, ExpressFuelBillSync, BaseCompanyMapCustomerAlias, EXPORT_DOC_OWN_PORT_CUSTOMERS_CACHE_KEY, ExportDocumentPayerAllocation, ExportDocumentPayerRowAllocation, ExportDocumentPayerCardSet, ExportDocumentCoverNumber, ExportDocumentTripExclusion
 from django.db.models import Sum, Q, Max, Min, Value
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from django.views.decorators.cache import cache_control
@@ -38,7 +38,7 @@ from django.db.models import F, ExpressionWrapper, Case, When, OuterRef, Exists,
 from django.db import models, transaction
 import pandas as pd
 import calendar
-from collections import defaultdict, namedtuple, OrderedDict
+from collections import Counter, defaultdict, namedtuple, OrderedDict
 from re import escape as reescape
 from django.db.models import Value as V
 from django.db.models.functions import Cast, Concat, Right
@@ -11921,11 +11921,17 @@ EXPORT_DOC_EDIT_ID_COL = 1       # A weight_id ห้ามแก้ ใช้�
 EXPORT_DOC_EDIT_TEAM_COL = 10    # J ทีมรถร่วม (ดูได้อย่างเดียว)
 EXPORT_DOC_EDIT_ORIGIN_COL = 6   # F นน.ต้นทาง
 EXPORT_DOC_EDIT_DEST_COL = 7     # G นน.ปลายทาง
+EXPORT_DOC_EDIT_KIND_COL = 11    # K ประเภทเที่ยว ส่งออก / ในประเทศ (เลือกได้)
 EXPORT_DOC_EDIT_COLUMNS = [
     'weight_id (ห้ามแก้)', 'วันที่', 'เหมืองต้นทาง', 'ท่าปลายทาง', 'ชนิดแร่/หิน',
     'นน.ต้นทาง (ตัน)', 'นน.ปลายทาง (ตัน) *แก้ได้', 'ทะเบียนรถ', 'เลขที่ชั่ง',
-    'ทีมรถร่วม',
+    'ทีมรถร่วม', 'ประเภทเที่ยว *เลือกได้',
 ]
+# ประเภทเที่ยวในคอลัมน์ K : หน้าเหมืองเลือก "ในประเทศ" = เที่ยวนี้ไม่ใช่ส่งออก ไม่นับในรายงาน (ดู ExportDocumentTripExclusion)
+# ระบบใส่ค่าปัจจุบันของแต่ละเที่ยวไว้ให้ ช่องว่าง = ไม่เปลี่ยน (กติกาเดียวกับคอลัมน์ G) ไฟล์เก่าที่ไม่มีคอลัมน์นี้จึงอัปได้เหมือนเดิม
+EXPORT_DOC_TRIP_KIND_EXPORT = 'ส่งออก'
+EXPORT_DOC_TRIP_KIND_DOMESTIC = 'ในประเทศ'
+EXPORT_DOC_TRIP_KIND_LABEL = 'ประเภทเที่ยว'
 
 # ช่องที่แก้แล้วมีผลจริง : (คอลัมน์, ป้ายที่โชว์ตอนพรีวิว, ฟิลด์ใน Weight, ชนิด)
 # ชื่อฟิลด์น้ำหนักในตารางสลับกับความหมาย weight_total = ต้นทาง / origin_weight = ปลายทาง
@@ -12891,6 +12897,32 @@ EXPORT_DOC_FUEL_TABLE_MAX_ROWS = 200   # แถว 5-204 ตามช่วง�
 #   ตาราง T-W ยังอยู่ เป็นข้อมูลดิบให้คอลัมน์ "ราคาจากบิล" ของชีตนั้นอ่าน
 
 
+EXPORT_DOC_WEIGHT_RANGE_LABEL = 'ช่วงน้ำหนักที่แบก'
+EXPORT_DOC_STD_WEIGHT_RANGE_COL = 5   # รายการมาตรฐาน!E : dropdown ของคอลัมน์ D ชีตคำนวณค่าขนส่ง (E2:E302)
+
+
+def _exportDocumentWeightRangeList(workbook, names):
+    """คอลัมน์ D ของชีตคำนวณค่าขนส่ง = ช่วงน้ำหนักที่แบก (ชื่อช่วงจากตาราง carryingweight_rate)
+
+    template เดิมเรียกช่องนี้ว่า "แบก นน." และ dropdown อ่านรายการที่พิมพ์มือไว้ (แบก นน. / ไม่แบก นน. ...)
+    ซึ่งไม่ตรงกับค่าที่ระบบเขียนจริง (0-35, 35.01-40 ...) เลือกจาก dropdown แล้วคีย์ราคาจับไม่ติด
+    จึงเติมรายการ dropdown ใหม่ทุกครั้งที่ออกไฟล์ ให้ตรงกับหน้า จัดการช่วงน้ำหนัก (เรียงแบบเดียวกัน)
+    แก้ตอน export ไม่แก้ไฟล์ template เพื่อให้ไฟล์ที่บัญชีส่งมาวางทับได้เหมือนเดิม
+    """
+    calc = workbook[EXPORT_DOC_RATE_SHEET]
+    calc.cell(row=EXPORT_DOC_RATE_FIRST_ROW - 1, column=4).value = EXPORT_DOC_WEIGHT_RANGE_LABEL
+    note = calc['A3'].value
+    if isinstance(note, str):
+        calc['A3'].value = note.replace('แบก นน.', EXPORT_DOC_WEIGHT_RANGE_LABEL)
+
+    std = workbook[EXPORT_DOC_STD_LIST_SHEET]
+    col = EXPORT_DOC_STD_WEIGHT_RANGE_COL
+    std.cell(row=1, column=col).value = EXPORT_DOC_WEIGHT_RANGE_LABEL
+    names = list(names)   # ชื่อช่วงเรียงแบบหน้า จัดการช่วงน้ำหนัก (min, max, id)
+    for i, row in enumerate(range(2, EXPORT_DOC_STD_LAST_ROW + 1)):
+        std.cell(row=row, column=col).value = names[i] if i < len(names) else None
+
+
 def _exportDocumentWriteRateSheet(workbook, rate_rows, rate_stats=None, fuel_lines=None, trip_teams=None):
     """เขียนชีตคำนวณค่าขนส่ง : A-J, L, M ของแถวอัตรา + ตารางน้ำมันเฉลี่ย Q-T
     (K / N / O / U เป็นสูตรในไฟล์ ห้ามทับ)
@@ -13621,6 +13653,40 @@ EXPORT_DOC_WEIGHED_AT_PORT = 'port'   # ชั่งที่ท่าเรื�
 EXPORT_DOC_WEIGHED_AT_MINE = 'mine'   # ชั่งที่เหมืองเรา  : bws = ต้นทาง, customer = ปลายทาง
 
 
+# แหล่งใบชั่ง (?source=) : เที่ยวไปท่าเรือเรามีใบชั่ง 2 ใบ (ใบเหมือง + ใบท่าเรือ) จะนับจากใบไหน
+# มีผลแค่เที่ยวที่ปลายทางเป็นท่าเรือเรา เที่ยวไปท่าเรือบริษัทอื่นมีใบเหมืองใบเดียว ใช้ใบเหมืองทุกแบบ
+# ท่าเรือ -> ท่าเรือ ตัดทุกแบบ · ดูกติกาเต็มที่ _exportDocumentDuplicateTicketsQ
+# มีให้เลือกเพราะบางทีท่าเรือออกใบไม่สำเร็จ (ใบไม่เข้าระบบ) หรือตาชั่งท่าเรือเชื่อไม่ได้
+EXPORT_DOC_SOURCE_DEDUP = 'dedup'   # 1. เที่ยวตัดใบซ้ำ : แบบเดิม (ค่าเริ่มต้น)
+EXPORT_DOC_SOURCE_MINE = 'mine'     # 2. เหมืองต้นทาง : นับใบเหมือง ตัดใบท่าเรือ
+EXPORT_DOC_SOURCE_PORT = 'port'     # 3. แค่ท่าเรือ   : นับใบท่าเรือ ตัดใบเหมืองทุกใบ
+EXPORT_DOC_SOURCE_LABELS = {
+    EXPORT_DOC_SOURCE_DEDUP: 'เที่ยวตัดใบซ้ำ',
+    EXPORT_DOC_SOURCE_MINE: 'เหมืองต้นทาง',
+    EXPORT_DOC_SOURCE_PORT: 'แค่ท่าเรือ',
+}
+EXPORT_DOC_SOURCE_OPTIONS = (EXPORT_DOC_SOURCE_DEDUP, EXPORT_DOC_SOURCE_MINE, EXPORT_DOC_SOURCE_PORT)
+
+
+def _exportDocumentSourceNote(filters):
+    """ชื่อแหล่งใบชั่งที่ต้องบอกไว้ในไฟล์ Excel คืน '' ถ้าเป็นแบบเดิม (ไฟล์แบบเดิมหน้าตาไม่เปลี่ยน)
+    เปิดไฟล์ทีหลังจะได้รู้ว่าออกจากแหล่งไหน ตัวเลขของแต่ละแหล่งไม่เท่ากัน"""
+    source = filters.get('selected_source') or EXPORT_DOC_SOURCE_DEDUP
+    return '' if source == EXPORT_DOC_SOURCE_DEDUP else EXPORT_DOC_SOURCE_LABELS[source]
+
+
+def _exportDocumentSourceFilePart(filters):
+    """ท้ายชื่อไฟล์ Excel บอกแหล่งใบชั่ง แบบเดิมไม่ต่อท้าย (ชื่อไฟล์เดิมไม่เปลี่ยน)"""
+    note = _exportDocumentSourceNote(filters)
+    return ' แหล่ง%s' % note if note else ''
+
+
+def _exportDocumentSourceOf(params):
+    """แหล่งใบชั่งที่เลือกใน query string ค่าว่าง / ค่าแปลก = แบบเดิม (ลิงก์เก่าที่ bookmark ไว้ได้ผลเหมือนเดิม)"""
+    source = (params.get('source') or '') if params is not None else ''
+    return source if source in EXPORT_DOC_SOURCE_OPTIONS else EXPORT_DOC_SOURCE_DEDUP
+
+
 def _exportDocumentWeighedAt(bws_id, own_port_bws):
     """ใบนี้ชั่งที่ท่าเรือเรา หรือชั่งที่เหมือง ดูจากบริษัทเจ้าของตาชั่ง (biz = ขายหินส่งออก)"""
     return EXPORT_DOC_WEIGHED_AT_PORT if bws_id in own_port_bws else EXPORT_DOC_WEIGHED_AT_MINE
@@ -13632,7 +13698,7 @@ def _exportDocumentCaseOf(bws_id, customer_id, own_port_bws, own_port_customers)
     - ใบที่ชั่งที่ท่าเรือเรา : ปลายทางคือตาชั่งเอง = ลงท่าเรือเราแน่นอน
     - ใบที่ชั่งที่เหมือง     : ปลายทางคือ customer ถ้า customer เป็นท่าเรือเรา = ลงท่าเรือเรา
     ใบเหมืองที่ไปท่าเรือเราและเหลือรอดมาถึงตรงนี้ คือเที่ยวก่อนท่าเรือเปิดใช้ตาชั่ง
-    (หลังจากนั้นถูกตัดทิ้งไปแล้วใน _exportDocumentDuplicateTicketsQ)
+    หรือเลือกแหล่งใบชั่งเป็นเหมืองต้นทาง (ดู _exportDocumentDuplicateTicketsQ)
     """
     if bws_id in own_port_bws or customer_id in own_port_customers:
         return EXPORT_DOC_CASE_OWN_PORT
@@ -13689,20 +13755,52 @@ def _exportDocumentOwnPortCustomers():
     return result
 
 
-def _exportDocumentDuplicateTicketsQ(own_port_bws, own_port_customers):
+def _exportDocumentMineCustomersWithScale(other_bws):
+    """รหัสลูกค้า (ฝั่งเหมืองต้นทาง ที่ท่าเรือใส่เป็น customer ในใบท่าเรือ) ของเหมืองที่มีตาชั่งในระบบเรา
+
+    ใช้กับแหล่งใบชั่ง "เหมืองต้นทาง" : ตัดใบท่าเรือได้เฉพาะเที่ยวที่เหมืองต้นทางออกใบของตัวเองด้วย
+    ต้นทางที่ไม่มีตาชั่งในระบบ (เช่น เหมืองบริษัทอื่น) มีแต่ใบท่าเรือ ถ้าตัดทิ้งเที่ยวจะหายไปเลย
+    แปลงบริษัท -> รหัสลูกค้าผ่านตาราง map และรหัสลูกค้าสำรองของแถว map ด้วย
+    """
+    company_ids = set(BaseWeightStation.objects.filter(id__in=other_bws)
+                      .values_list('company_id', flat=True))
+    rows = list(BaseCompanyMapBaseCustomer.objects
+                .filter(base_company_id__in=company_ids)
+                .values_list('id', 'base_customer_id'))
+    customers = {customer_id for _, customer_id in rows if customer_id}
+    row_ids = {row_id for row_id, _ in rows}
+    customers.update(customer_id for customer_id, row_id in _baseCompanyMapCustomerAliases().items()
+                     if row_id in row_ids)
+    return customers
+
+
+def _exportDocumentDuplicateTicketsQ(own_port_bws, own_port_customers,
+                                     source=EXPORT_DOC_SOURCE_DEDUP, mine_customers_with_scale=()):
     """เงื่อนไขของใบที่ต้องตัดออกจากหน้านี้ คืน None ถ้าไม่มีอะไรต้องตัด
 
-    1) ใบท่าเรือที่ customer เป็นท่าเรือเราด้วย = ท่าเรือ -> ท่าเรือ
+    ทุกแหล่ง : ใบท่าเรือที่ customer เป็นท่าเรือเราด้วย = ท่าเรือ -> ท่าเรือ
        เป็นการขนภายในท่าเรือ (กองสต็อก -> เรือ) ไม่ใช่เที่ยวจากเหมือง
-    2) ใบเหมืองที่ส่งไปท่าเรือเรา ตั้งแต่วันที่ท่าเรือนั้นเปิดใช้ตาชั่ง
-       เที่ยวไปท่าเรือเรามี 2 ใบเสมอ (ใบเหมือง + ใบท่าเรือ) นับจากใบท่าเรือใบเดียว
-       เพราะใบท่าเรือมีน้ำหนักครบทั้งสองฝั่ง ถ้าเก็บทั้งคู่ เที่ยวเดียวจะถูกจ่ายเงินสองครั้ง
-       ก่อนวันเปิดใช้ ท่าเรือยังไม่มีใบของตัวเอง ใบเหมืองคือหลักฐานเดียว จึงเก็บไว้
+
+    เที่ยวไปท่าเรือเรามี 2 ใบ (ใบเหมือง + ใบท่าเรือ) ต้องนับใบเดียว ไม่งั้นเที่ยวเดียวถูกจ่ายเงินสองครั้ง
+    นับใบไหนขึ้นกับแหล่งใบชั่ง (source) :
+    - เที่ยวตัดใบซ้ำ (dedup) : ตัดใบเหมืองตั้งแต่วันที่ท่าเรือนั้นเปิดใช้ตาชั่ง นับใบท่าเรือแทน
+      เพราะใบท่าเรือมีน้ำหนักครบทั้งสองฝั่ง ก่อนวันเปิดใช้ ท่าเรือยังไม่มีใบ ใบเหมืองคือหลักฐานเดียว จึงเก็บไว้
+    - เหมืองต้นทาง (mine) : เก็บใบเหมืองทุกใบ ตัดใบท่าเรือของเที่ยวที่เหมืองต้นทางมีตาชั่งในระบบ
+      (mine_customers_with_scale ดู _exportDocumentMineCustomersWithScale) ใช้ตอนท่าเรือออกใบไม่สำเร็จ
+      ใบเลยไม่เข้าระบบ หรือตาชั่งท่าเรือเชื่อไม่ได้
+    - แค่ท่าเรือ (port) : ตัดใบเหมืองที่ไปท่าเรือเราทุกใบ ไม่ดูวันเปิดใช้ เที่ยวที่ท่าเรือไม่มีใบจะไม่ขึ้นเลย
     """
     customers = list(own_port_customers)
     if not customers:
         return None
+    if source == EXPORT_DOC_SOURCE_PORT:
+        # ครอบท่าเรือ -> ท่าเรือ ไปด้วย (customer เป็นท่าเรือเรา ไม่ว่าชั่งที่ไหน)
+        return Q(customer_id__in=customers)
     duplicate = Q(bws_id__in=own_port_bws, customer_id__in=customers)
+    if source == EXPORT_DOC_SOURCE_MINE:
+        if mine_customers_with_scale:
+            duplicate |= Q(bws_id__in=own_port_bws, customer_id__in=list(mine_customers_with_scale))
+        return duplicate
     for customer_id, go_live in own_port_customers.items():
         if go_live is not None:
             duplicate |= Q(customer_id=customer_id, date__gte=go_live)
@@ -13909,11 +14007,22 @@ def _exportDocumentTabOriginQ(company_code, own_port_bws, other_bws):
 
 def _exportDocumentTabIsPort(company_code, own_port_bws):
     """แท็บนี้เป็นแท็บท่าเรือเราไหม (กติกาเดียวกับ _exportDocumentTabOriginQ)
-    แท็บท่าเรือเห็นเฉพาะเที่ยวที่ชั่งที่ท่าเรือนั้น = เห็นเที่ยวของต้นทางไม่ครบ จึงอนุมัติรายวันไม่ได้"""
+    แท็บท่าเรือเห็นเฉพาะเที่ยวที่ชั่งที่ท่าเรือนั้น = เห็นเที่ยวของต้นทางไม่ครบ"""
     if not company_code or company_code in COMPANY_TAB_SEES_ALL:
         return False
     return BaseWeightStation.objects.filter(id__in=list(own_port_bws),
                                             company__code=company_code).exists()
+
+
+def _exportDocumentStationCaseCounts(qs, own_port_bws, own_port_customers):
+    """{รหัสตาชั่ง : {เคส : จำนวนเที่ยว}} ใช้กันเลือกตัวกรอง "ชั่งที่" กับ "ส่งออกลงท่าเรือ" ที่ขัดกัน
+    (เช่น ตาชั่งท่าเรือเรา + ลงท่าเรือบริษัทอื่น = 0 เที่ยวเสมอ) เคสคิดแบบเดียวกับ _exportDocumentCaseOf"""
+    own_q = Q(bws_id__in=own_port_bws) | Q(customer_id__in=list(own_port_customers))
+    rows = (qs.order_by().values('bws_id')
+            .annotate(own=Count('weight_id', filter=own_q), total=Count('weight_id')))
+    return {r['bws_id']: {EXPORT_DOC_CASE_OWN_PORT: r['own'],
+                          EXPORT_DOC_CASE_OTHER_PORT: r['total'] - r['own']}
+            for r in rows}
 
 
 def _exportDocumentStationOptions(qs):
@@ -14065,8 +14174,13 @@ def _exportDocumentOffRouteSummary(trip_rows):
     return result
 
 
+def _exportDocumentDomesticIds():
+    """weight_id ของเที่ยวที่หน้าเหมืองติ๊กเป็น "ในประเทศ" (ยังมีผลอยู่) เป็น subquery ใช้ใน filter / exclude ได้เลย"""
+    return ExportDocumentTripExclusion.objects.filter(is_excluded=True).values('weight_id')
+
+
 def _exportDocumentBaseQuerySet(own_port_bws, other_bws, export_customers, own_port_customers,
-                                include_carry_empty=False):
+                                include_carry_empty=False, source=EXPORT_DOC_SOURCE_DEDUP):
     """เที่ยวทั้งหมดที่เข้าข่ายรายงานส่งออก (ทุกเดือน ทุกต้นทาง ยังไม่ตัดใบยกเลิก)
 
     ใช้ร่วมกันทั้งหน้า export และแผงเที่ยวคิดเงินไม่ได้ในหน้า weight table
@@ -14074,6 +14188,7 @@ def _exportDocumentBaseQuerySet(own_port_bws, other_bws, export_customers, own_p
 
     include_carry_empty : ติดใบที่ประเภทการบรรทุกว่าง และใบ "รับเอง" ที่มีทีมมาด้วย (ไม่นับในรายงาน ใช้ทำคำเตือน)
     หน้า export ใช้ไล่ทั้งเดือนรอบเดียวแล้วแยกเป็นรายงาน + คำเตือนเอง ไม่ต้องไล่ตาราง weight สองรอบ
+    source : แหล่งใบชั่งของเที่ยวไปท่าเรือเรา (ดู EXPORT_DOC_SOURCE_*) ค่าเริ่มต้น = แบบเดิม
     """
     # หน้านี้รวมทั้ง 2 เคสไว้ด้วยกัน เงื่อนไขร่วมคือประเภทการบรรทุก "ส่งให้"
     # เคส 1 : ชั่งที่ท่าเรือเรา
@@ -14091,10 +14206,16 @@ def _exportDocumentBaseQuerySet(own_port_bws, other_bws, export_customers, own_p
     ).exclude(site_id__in=EXPORT_DOC_EXCLUDED_SITE_IDS
     # สินค้าที่ไม่ใช่หิน (น้ำมัน / ปุ๋ย / เศษเหล็ก ฯลฯ) ไม่ใช่เที่ยวขนหิน ดู EXPORT_DOC_EXCLUDED_STONE_IDS
     # ใบที่ไม่ได้ระบุชนิด (ทั้งรหัสและชื่อว่าง) ยังอยู่ เพราะ exclude ของ Django ไม่ตัด NULL
-    ).exclude(_exportDocumentExcludedStoneQ())
+    ).exclude(_exportDocumentExcludedStoneQ()
+    # เที่ยวที่หน้าเหมืองติ๊กว่าเป็น "ในประเทศ" (ไฟล์กรอก นน.ปลายทาง คอลัมน์ K) ไม่ใช่เที่ยวส่งออก
+    # ตัดที่นี่ที่เดียว ทุกหน้า / ไฟล์ที่อ่านเที่ยวส่งออกจึงไม่นับพร้อมกัน ใบชั่งในตาราง weight ไม่ถูกแตะ
+    ).exclude(weight_id__in=_exportDocumentDomesticIds())
     # ตัดท่าเรือ -> ท่าเรือ และใบเหมืองที่ซ้ำกับใบท่าเรือ ตั้งแต่ชั้น query
     # หน้าเว็บ (ยอดรวม/แบ่งหน้า) ไฟล์ export และไฟล์แก้ไขรายเที่ยว จะได้ใช้ชุดเดียวกันเสมอ
-    duplicate_q = _exportDocumentDuplicateTicketsQ(own_port_bws, own_port_customers)
+    mine_customers_with_scale = (_exportDocumentMineCustomersWithScale(other_bws)
+                                 if source == EXPORT_DOC_SOURCE_MINE else ())
+    duplicate_q = _exportDocumentDuplicateTicketsQ(own_port_bws, own_port_customers,
+                                                   source, mine_customers_with_scale)
     if duplicate_q is not None:
         base_qs = base_qs.exclude(duplicate_q)
     return base_qs
@@ -14105,7 +14226,7 @@ def _exportDocumentQuerySet(request, params=None):
     ใช้ร่วมกันทั้งหน้าเว็บและปุ่ม export จะได้ไม่มีทางที่ไฟล์กับหน้าจอไม่ตรงกัน
 
     params : ใส่เมื่ออยากได้ขอบเขตด้วยตัวกรองชุดอื่นที่ไม่ใช่ของหน้าจอ (ค่าเริ่มต้น = request.GET)
-    เช่น ส่วนอนุมัติรายวันส่ง {'month': ...} อย่างเดียว เพื่อให้ได้เที่ยวครบทั้งวันเสมอ
+    เช่น หน้าแบ่งนามส่ง {'month': ...} อย่างเดียว เพื่อให้ได้เที่ยวครบทั้งเดือนเสมอ
     ไม่ว่าบนจอจะกรองทีม / ตาชั่ง / หินไว้หรือไม่ (แท็บบริษัทยังมาจาก session เหมือนเดิม)"""
     if params is None:
         params = request.GET
@@ -14114,17 +14235,22 @@ def _exportDocumentQuerySet(request, params=None):
     other_bws = _exportDocumentOtherBwsIds()
     export_customers = _exportDocumentExportCustomerIds()
     own_port_customers = _exportDocumentOwnPortCustomers()
+    # แหล่งใบชั่ง : มาจาก query string เหมือนตัวกรองอื่น ปุ่ม Excel ที่พ่วง query string ไปจึงได้แหล่งเดียวกับบนจอ
+    # ส่วนที่ส่ง params เอง (แบ่งนาม / ใบปะหน้า) ไม่มีค่านี้ = แบบเดิมเสมอ
+    selected_source = _exportDocumentSourceOf(params)
 
     # ติดใบที่ประเภทการบรรทุกว่างมาด้วย แล้วแยกออกเป็นคำเตือนก่อนกรองเส้นทาง (ดูด้านล่าง)
     base_qs = _exportDocumentBaseQuerySet(own_port_bws, other_bws, export_customers,
-                                          own_port_customers, include_carry_empty=True)
+                                          own_port_customers, include_carry_empty=True,
+                                          source=selected_source)
 
     # เดือนที่มีข้อมูล ใช้ทำ dropdown และหาเดือนตั้งต้น
     #
     # DISTINCT ตรงนี้ต้องกวาดทุกเดือนของข้อมูล (ราวแสนแถว) ใช้เวลา ~1.2 วินาที
     # และผลลัพธ์แทบไม่เปลี่ยน (เพิ่มเดือนใหม่เดือนละครั้ง) จึง cache ไว้
     # ผลข้างเคียงที่ยอมรับได้ : เดือนใหม่จะโผล่ใน dropdown ช้าที่สุด 10 นาที
-    cache_key = 'exportdoc_month_list_%s' % hash((tuple(sorted(own_port_bws)),
+    cache_key = 'exportdoc_month_list_%s' % hash((selected_source,
+                                                  tuple(sorted(own_port_bws)),
                                                   tuple(sorted(other_bws)),
                                                   tuple(sorted(export_customers)),
                                                   tuple(sorted(own_port_customers.items(),
@@ -14171,10 +14297,14 @@ def _exportDocumentQuerySet(request, params=None):
     include_cancel = params.get('include_cancel') == '1'
 
     qs = base_qs
+    # เที่ยวที่ติ๊กเป็นในประเทศ : base_qs ตัดออกไปแล้ว แต่ยังต้องโชว์ในกล่องเทาและไฟล์กรอก (ไว้เปลี่ยนกลับ)
+    # จึงเก็บอีกชุดไว้ แล้วกรองด้วยตัวกรองบนจอชุดเดียวกับ qs (เดือน / วันที่ / แท็บ / ตาชั่ง / ทีม / หิน / เคส / ยกเลิก)
+    domestic_qs = Weight.objects.filter(weight_id__in=_exportDocumentDomesticIds())
     if selected_month:
         try:
             y, m = selected_month.split('-')
             qs = qs.filter(date__year=int(y), date__month=int(m))
+            domestic_qs = domestic_qs.filter(date__year=int(y), date__month=int(m))
         except (ValueError, TypeError):
             selected_month = ''
 
@@ -14200,8 +14330,10 @@ def _exportDocumentQuerySet(request, params=None):
         selected_date_from, selected_date_to = selected_date_to, selected_date_from
     if selected_date_from:
         qs = qs.filter(date__gte=datetime.strptime(selected_date_from, '%Y-%m-%d').date())
+        domestic_qs = domestic_qs.filter(date__gte=datetime.strptime(selected_date_from, '%Y-%m-%d').date())
     if selected_date_to:
         qs = qs.filter(date__lte=datetime.strptime(selected_date_to, '%Y-%m-%d').date())
+        domestic_qs = domestic_qs.filter(date__lte=datetime.strptime(selected_date_to, '%Y-%m-%d').date())
 
     # ดึงเลขที่ใบของเดือนนี้ครั้งเดียว แล้วให้ query ที่เหลือทั้งหน้าค้นด้วยเลขที่ใบ (primary key)
     # เงื่อนไขของ base_qs มี OR หลายชั้น MySQL เลยไม่ยอมใช้ index แล้วไล่ทั้งตาราง (~1.1 ล้านแถว)
@@ -14216,8 +14348,10 @@ def _exportDocumentQuerySet(request, params=None):
     # แท็บที่ยังไม่ได้ผูกต้นทางไว้ในตาราง map เลย ไม่แสดงอะไร แล้วบอกเหตุผลบนหน้าจอ
     if tab_no_origin:
         qs = qs.none()
+        domestic_qs = domestic_qs.none()
     elif not tab_sees_all:
         qs = qs.filter(tab_q)
+        domestic_qs = domestic_qs.filter(tab_q)
     bws_options = _exportDocumentStationOptions(qs)
     # ตาชั่งที่ไม่มีเที่ยวในแท็บนี้ (สลับแท็บแล้ว query string เดิมค้างอยู่) ถือว่าไม่ได้เลือก = ทุกตาชั่ง
     if selected_bws not in {b['id'] for b in bws_options}:
@@ -14228,15 +14362,46 @@ def _exportDocumentQuerySet(request, params=None):
     # และต้องแยกจาก qs ด้วย ไม่งั้นพอเลือกทีมแล้ว dropdown จะเหลือทีมเดียว
     option_qs = qs
 
+    # ชั้นสุดท้าย : ต้นทาง -> ปลายทาง ต้องมีในหน้าค่าขนส่งส่งออก ดู _exportDocumentRouteQ (ใช้ด้านล่าง)
+    route_q = _exportDocumentRouteQ(own_port_bws, other_bws,
+                                    _exportDocumentRateAsOf(selected_month))
+
+    # กันตัวกรองขัดกัน : นับเที่ยวของแต่ละตาชั่งแยกตามเคส ด้วยเงื่อนไขเดียวกับตาราง (เว้นตาชั่ง / เคส)
+    # หน้าเว็บใช้ปิดตัวเลือกที่ได้ 0 เที่ยว · ฝั่ง server ถ้าคู่ที่ส่งมาได้ 0 (ลิงก์เก่า / พิมพ์ URL เอง) ไม่กรองเคสให้
+    facet_qs = qs
+    if selected_team:
+        facet_qs = facet_qs.filter(car_team_id=selected_team)
+    if selected_stone:
+        facet_qs = facet_qs.filter(stone_type_name=selected_stone)
+    if not include_cancel:
+        facet_qs = facet_qs.filter(is_cancel=False)
+    station_case_counts = _exportDocumentStationCaseCounts(
+        facet_qs.filter(_exportDocumentCarryQ()).filter(route_q), own_port_bws, own_port_customers)
+    filter_conflict = ''
+    if selected_bws and selected_case and not station_case_counts.get(selected_bws, {}).get(selected_case):
+        filter_conflict = ('ตาชั่ง %s ไม่มีเที่ยว "%s" ในขอบเขตนี้ ระบบจึงไม่กรอง "ส่งออกลงท่าเรือ" ให้'
+                           % (selected_bws, EXPORT_DOC_CASE_LABELS[selected_case]))
+        selected_case = ''
+    # แหล่งใบชั่งมีผลแค่เที่ยวลงท่าเรือของบริษัท ดูเฉพาะท่าเรือบริษัทอื่น = แหล่งไม่มีผล ถือเป็นแบบเดิม
+    # (ชุดเที่ยวเท่ากันทุกแหล่งอยู่แล้ว แค่ไม่ให้ขึ้นแถบเตือน / ชื่อไฟล์ว่าใช้แหล่งอื่น)
+    if selected_case == EXPORT_DOC_CASE_OTHER_PORT:
+        selected_source = EXPORT_DOC_SOURCE_DEDUP
+
     if selected_bws:
         qs = qs.filter(bws_id=selected_bws)
+        domestic_qs = domestic_qs.filter(bws_id=selected_bws)
     if selected_team:
         qs = qs.filter(car_team_id=selected_team)
+        domestic_qs = domestic_qs.filter(car_team_id=selected_team)
     if selected_stone:
         qs = qs.filter(stone_type_name=selected_stone)
+        domestic_qs = domestic_qs.filter(stone_type_name=selected_stone)
     qs = _exportDocumentApplyCaseFilter(qs, selected_case, own_port_bws, own_port_customers)
+    domestic_qs = _exportDocumentApplyCaseFilter(domestic_qs, selected_case, own_port_bws, own_port_customers)
     if not include_cancel:
         qs = qs.filter(is_cancel=False)
+        domestic_qs = domestic_qs.filter(is_cancel=False)
+    domestic_qs = domestic_qs.select_related('bws', 'bws__company').order_by('-date', '-weight_id')
 
     # ประเภทการบรรทุกว่าง : ไม่นับในรายงาน แยกออกไปเป็นคำเตือน (ดู EXPORT_DOC_CARRY_TYPE)
     # แยกหลังตัวกรองบนจอ คำเตือนจะได้ตรงกับที่เลือกไว้
@@ -14246,11 +14411,8 @@ def _exportDocumentQuerySet(request, params=None):
     qs = qs.filter(_exportDocumentCarryQ())
     option_qs = option_qs.filter(_exportDocumentCarryQ())
 
-    # ชั้นสุดท้าย : ต้นทาง -> ปลายทาง ต้องมีในหน้าค่าขนส่งส่งออก ดู _exportDocumentRouteQ
-    # ทำหลังตัวกรองอื่นทั้งหมด เพราะต้องรู้เดือนก่อนถึงจะเลือกใบราคาได้
-    # และเที่ยวที่หลุดตรงนี้ต้องผ่านตัวกรองบนจอชุดเดียวกัน กล่องเตือนจะได้ตรงกับที่เลือกไว้
-    route_q = _exportDocumentRouteQ(own_port_bws, other_bws,
-                                    _exportDocumentRateAsOf(selected_month))
+    # ชั้นสุดท้าย : กรองเส้นทาง (route_q ด้านบน) หลังตัวกรองอื่นทั้งหมด
+    # เที่ยวที่หลุดตรงนี้ต้องผ่านตัวกรองบนจอชุดเดียวกัน กล่องเตือนจะได้ตรงกับที่เลือกไว้
     off_route_qs = (qs.exclude(route_q)
                     .select_related('bws', 'bws__company')
                     .order_by('-date', '-weight_id'))
@@ -14272,6 +14434,10 @@ def _exportDocumentQuerySet(request, params=None):
 
     filters = {
         'selected_month': selected_month,
+        'selected_source': selected_source,
+        # {ตาชั่ง : {เคส : เที่ยว}} หน้าเว็บใช้ปิดตัวเลือกที่ขัดกัน · ข้อความเมื่อฝั่ง server ต้องปล่อยตัวกรองที่ขัดกัน
+        'station_case_counts': station_case_counts,
+        'filter_conflict': filter_conflict,
         'selected_date_from': selected_date_from,
         'selected_date_to': selected_date_to,
         'selected_bws': selected_bws,
@@ -14295,6 +14461,8 @@ def _exportDocumentQuerySet(request, params=None):
         'option_qs': option_qs,
         # เที่ยวที่ผ่านตัวกรองบนจอแต่เส้นทางไม่มีในหน้าค่าขนส่ง ใช้ทำกล่องเตือนสีเทา
         'off_route_qs': off_route_qs,
+        # เที่ยวที่หน้าเหมืองติ๊กเป็น "ในประเทศ" (ไม่นับ) ผ่านตัวกรองบนจอชุดเดียวกัน : กล่องเทา + ท้ายไฟล์กรอก
+        'domestic_qs': domestic_qs,
         'own_port_bws': own_port_bws,
         'own_port_customers': own_port_customers,
         'export_customers': export_customers,
@@ -14405,7 +14573,7 @@ def _exportDocumentRows(weights, own_port_bws=None, own_port_customers=None):
 
 
 # กลุ่มเที่ยวที่อยู่นอกรายงาน (ใช้ queryset ของมันเอง) : ไม่มีคีย์เส้นทาง / ต้นทางให้กรองต่อ
-EXPORT_DOC_OUTSIDE_PROBLEMS = ('off_route', 'carry_empty', 'self_pickup')
+EXPORT_DOC_OUTSIDE_PROBLEMS = ('off_route', 'carry_empty', 'self_pickup', 'domestic')
 
 # ปุ่มในกล่องเตือนหน้า /exportDocument/ (?problem=) : กรองตารางรายเที่ยวให้เหลือเฉพาะเที่ยวกลุ่มนั้น
 # ค่า -> (ป้ายที่โชว์ตอนกรองอยู่, เงื่อนไขของแถว) ใช้สถานะที่ _exportDocumentAssignWeightCarried เติมไว้
@@ -14421,12 +14589,10 @@ EXPORT_DOC_PROBLEM_FILTERS = {
     'no_dest_weight': ('ยังไม่ได้กรอก นน.ปลายทาง', lambda r: r.get('dest_weight') is None),
     'no_origin_weight': ('ยังไม่มี นน.ต้นทาง', lambda r: r.get('origin_weight') is None),
     'no_fuel': ('สาขาต้นทางไม่มีบิลเติมน้ำมัน (ต้องกรอกราคาเองในไฟล์)', lambda r: r.get('fuel_missing')),
-    # ส่วนอนุมัติรายวัน : ขาดอย่างใดอย่างหนึ่งที่ทำให้กดอนุมัติวันนั้นไม่ได้ (ดู _exportDocumentApprovalReasons)
-    'approval': ('เที่ยวที่ยังอนุมัติไม่ได้ (ข้อมูลไม่ครบ)',
-                 lambda r: bool(_exportDocumentApprovalReasons(r))),
     'off_route': ('เส้นทางยังไม่มีในหน้าค่าขนส่ง (ไม่นับในรายงาน)', None),
     'carry_empty': ('ประเภทการบรรทุกว่าง (ไม่นับในรายงาน)', None),
     'self_pickup': ('ทีมรถร่วม แต่ประเภทการบรรทุกเป็น "รับเอง" (ไม่นับในรายงาน)', None),
+    'domestic': ('หน้าเหมืองติ๊กเป็นเที่ยวในประเทศ (ไม่นับในรายงาน)', None),
 }
 
 
@@ -14480,6 +14646,10 @@ def viewExportDocument(request):
                               .annotate(trips=Count('weight_id'))
                               .order_by('-trips', 'bws_id'))
     summary['self_pickup_count'] = sum(b['trips'] for b in self_pickup_by_bws)
+    # เที่ยวที่หน้าเหมืองติ๊กเป็นในประเทศ (ไม่นับในรายงาน) : กล่องเทา บอกจำนวนแยกตามต้นทาง
+    domestic_rows = _exportDocumentRows(filters['domestic_qs'], filters['own_port_bws'], filters['own_port_customers'])
+    summary['domestic_count'] = len(domestic_rows)
+    domestic_by_origin = Counter(r['origin'] or '-' for r in domestic_rows).most_common()
 
     own_port_customers = filters['own_port_customers']
 
@@ -14532,6 +14702,8 @@ def viewExportDocument(request):
         table_qs = filters['carry_empty_qs']
     elif problem == 'self_pickup':
         table_qs = filters['self_pickup_qs']
+    elif problem == 'domestic':
+        table_qs = filters['domestic_qs']
     elif problem:
         match = EXPORT_DOC_PROBLEM_FILTERS[problem][1]
         table_qs = qs.filter(weight_id__in=[r['weight_id'] for r in all_rows if match(r)])
@@ -14559,7 +14731,7 @@ def viewExportDocument(request):
                 r['weight_id'] for r in all_rows if _exportDocumentRouteKey(r) == selected_route])
     else:
         selected_route = ''
-    # ?origin= : กรองตารางรายเที่ยวเหลือต้นทางเดียว (กดจากช่องในตารางอนุมัติรายวัน คู่กับ date_from/date_to)
+    # ?origin= : กรองตารางรายเที่ยวเหลือต้นทางเดียว (ใช้คู่กับ date_from/date_to ได้ ตอนนี้ไม่มีปุ่มในหน้าไหนส่งมาแล้ว แต่ URL ยังใช้ได้)
     selected_origin = request.GET.get('origin') or ''
     origin_label = ''
     if selected_origin.isdigit() and problem not in EXPORT_DOC_OUTSIDE_PROBLEMS:
@@ -14585,9 +14757,10 @@ def viewExportDocument(request):
     # เติมให้ rows ที่โชว์บนหน้าเว็บด้วย จะได้ตรงกับไฟล์
     _exportDocumentAssignWeightCarried(rows, weight_carried_by_key)
     _exportDocumentAssignMonthlyFuelPrice(rows, rate_rows, fuel_lines)
-
-    # ไฟล์ template รับได้ EXPORT_DOC_MAX_TRIPS เที่ยว ถ้าเดือนนั้นเกิน ต้องเตือนก่อนกดปุ่ม
-    over_limit = (summary['trip_count'] or 0) > EXPORT_DOC_MAX_TRIPS
+    # กด "ดูเที่ยวเหล่านี้" ของกล่องเที่ยวในประเทศ : แถวพื้นเหลืองแบบเดียวกับเที่ยวอื่นที่ไม่นับ
+    if problem == 'domestic':
+        for r in rows:
+            r['domestic'] = True
 
     option_qs = filters['option_qs']
     team_options = (option_qs.exclude(car_team_id__isnull=True)
@@ -14623,14 +14796,21 @@ def viewExportDocument(request):
             (EXPORT_DOC_CASE_OWN_PORT, EXPORT_DOC_CASE_LABELS[EXPORT_DOC_CASE_OWN_PORT]),
             (EXPORT_DOC_CASE_OTHER_PORT, EXPORT_DOC_CASE_LABELS[EXPORT_DOC_CASE_OTHER_PORT]),
         ],
+        'selected_source': filters['selected_source'],
+        'station_case_counts': filters['station_case_counts'],
+        'filter_conflict': filters['filter_conflict'],
+        'case_other_port': EXPORT_DOC_CASE_OTHER_PORT,
+        'source_is_default': filters['selected_source'] == EXPORT_DOC_SOURCE_DEDUP,
+        'source_label': EXPORT_DOC_SOURCE_LABELS[filters['selected_source']],
+        'source_options': [(value, '%d. %s' % (i, EXPORT_DOC_SOURCE_LABELS[value]))
+                           for i, value in enumerate(EXPORT_DOC_SOURCE_OPTIONS, 1)],
         'include_cancel': include_cancel,
         'carry_empty_by_bws': carry_empty_by_bws,
         'self_pickup_by_bws': self_pickup_by_bws,
+        'domestic_by_origin': domestic_by_origin,
         'bws_options': filters['bws_options'],
         'team_options': team_options,
         'stone_options': stone_options,
-        'over_limit': over_limit,
-        'max_trips': EXPORT_DOC_MAX_TRIPS,
         'rate_stats': rate_stats,
         'problem': problem,
         'problem_label': EXPORT_DOC_PROBLEM_FILTERS[problem][0] if problem else '',
@@ -14646,8 +14826,6 @@ def viewExportDocument(request):
         'route_label': route_label,
         'selected_origin': selected_origin,
         'origin_label': origin_label,
-        # ปุ่มไปหน้าตรวจและอนุมัติเที่ยวรายวัน (แท็บท่าเรือ / แท็บไม่มีต้นทาง อนุมัติไม่ได้)
-        'approval_available': not filters['tab_no_origin'] and not filters['tab_is_port'],
         # รายการที่อัปโหลดมารอยืนยัน (ยังไม่เขียน db)
         'pending_edit': request.session.get(EXPORT_DOC_EDIT_SESSION_KEY),
     }
@@ -15360,7 +15538,7 @@ def exportExcelTripEdit(request):
 
     เป็นคนละไฟล์กับรายงาน template ตั้งใจให้เรียบ ไม่มีสูตรและมีแค่ sheet เดียว
     คอลัมน์ A เก็บ weight_id ไว้ map ตอนอัปกลับ ช่องอื่นเป็นข้อมูลประกอบให้ดูว่าเป็นเที่ยวไหน
-    แก้ได้จริงช่องเดียวคือ G นน.ปลายทาง
+    แก้ได้จริง 2 ช่อง : G นน.ปลายทาง กับ K ประเภทเที่ยว (ส่งออก / ในประเทศ)
     """
     try:
         active = request.session['company_code']
@@ -15379,21 +15557,32 @@ def exportExcelTripEdit(request):
     missing_only = request.GET.get('missing_only') == '1'
     if missing_only:
         rows = [r for r in rows if r['dest_weight'] is None]
-    if not rows:
+    # เที่ยวที่ติ๊กเป็นในประเทศไว้แล้ว ต่อท้ายไฟล์ (คอลัมน์ K = ในประเทศ) ไว้เปลี่ยนกลับเป็นส่งออกได้
+    # ไฟล์ "เฉพาะเที่ยวที่ขาด" ไม่ใส่ เพราะเป็นไฟล์กรอกน้ำหนักของเที่ยวที่นับอยู่
+    domestic_rows = []
+    if not missing_only and filters.get('domestic_qs') is not None:
+        domestic_rows = _exportDocumentRows(filters['domestic_qs'], filters['own_port_bws'],
+                                            filters['own_port_customers'])
+        if route:
+            domestic_rows = [r for r in domestic_rows if _exportDocumentRouteKey(r) == route]
+    if not rows and not domestic_rows:
         if missing_only:
             return HttpResponse("ไม่มีเที่ยวที่ขาด นน.ปลายทาง ตามเงื่อนไขที่เลือก กรอกครบแล้ว")
         return HttpResponse("ไม่พบข้อมูลตามเงื่อนไขที่เลือก จึงยังไม่มีอะไรให้แก้ไข")
-    if len(rows) > EXPORT_DOC_EDIT_MAX_ROWS:
+    edit_rows = ([(r, EXPORT_DOC_TRIP_KIND_EXPORT) for r in rows]
+                 + [(r, EXPORT_DOC_TRIP_KIND_DOMESTIC) for r in domestic_rows])
+    if len(edit_rows) > EXPORT_DOC_EDIT_MAX_ROWS:
         return HttpResponse("มี %s เที่ยว เกิน %s ที่ไฟล์แก้ไขรองรับ กรุณากรองให้แคบลงก่อน"
-                            % (len(rows), EXPORT_DOC_EDIT_MAX_ROWS))
+                            % (len(edit_rows), EXPORT_DOC_EDIT_MAX_ROWS))
 
-    _exportProgressSet(request, 50, 'กำลังเขียนข้อมูลลงไฟล์ %s เที่ยว' % len(rows))
+    _exportProgressSet(request, 50, 'กำลังเขียนข้อมูลลงไฟล์ %s เที่ยว' % len(edit_rows))
     workbook = openpyxl.Workbook()
     worksheet = workbook.active
     worksheet.title = EXPORT_DOC_EDIT_SHEET
 
     worksheet.cell(row=1, column=1).value = (
-        'แก้ได้เฉพาะช่องพื้นเหลือง : G นน.ปลายทาง | '
+        'แก้ได้เฉพาะช่องพื้นเหลือง : G นน.ปลายทาง และ K ประเภทเที่ยว '
+        '(เลือก "ในประเทศ" = ไม่ใช่เที่ยวส่งออก ไม่นับในรายงาน ใบชั่งไม่ถูกลบ เปลี่ยนกลับเป็น "ส่งออก" ได้) | '
         'ช่องอื่นรวมถึง F นน.ต้นทาง และ J ทีมรถร่วม แก้แล้วระบบจะไม่นำไปใช้ | '
         'ห้ามแก้หรือลบคอลัมน์ A (weight_id) เพราะใช้เป็นตัวอ้างอิงตอนอัปกลับ | '
         'ห้ามสลับหรือแทรกคอลัมน์ | ช่องที่เว้นว่างไว้ = ไม่เปลี่ยนแปลง')
@@ -15409,7 +15598,7 @@ def exportExcelTripEdit(request):
         cell.font = Font(bold=True)
         cell.fill = header_fill
 
-    for i, r in enumerate(rows):
+    for i, (r, trip_kind) in enumerate(edit_rows):
         row = EXPORT_DOC_EDIT_FIRST_ROW + i
         worksheet.cell(row=row, column=1).value = r['weight_id']
         worksheet.cell(row=row, column=1).fill = locked_fill
@@ -15432,8 +15621,21 @@ def exportExcelTripEdit(request):
         team_cell.value = None if r['team_missing'] else r['team']
         # ดูได้อย่างเดียว สีเดียวกับช่องที่ห้ามแก้ ทีมรถร่วมเลิกให้แก้ผ่านไฟล์นี้แล้ว
         team_cell.fill = locked_fill
+        kind_cell = worksheet.cell(row=row, column=EXPORT_DOC_EDIT_KIND_COL)
+        kind_cell.value = trip_kind
+        kind_cell.fill = edit_fill
 
-    for i, width in enumerate((14, 12, 18, 18, 22, 14, 14, 14, 12, 34), start=1):
+    # คอลัมน์ K เลือกจาก dropdown กันพิมพ์ผิด (พิมพ์เองก็ได้ ต้องตรงคำ ไม่งั้นตอนอัปจะขึ้นเป็นแถวมีปัญหา)
+    kind_list = DataValidation(type='list', allow_blank=True,
+                               formula1='"%s,%s"' % (EXPORT_DOC_TRIP_KIND_EXPORT, EXPORT_DOC_TRIP_KIND_DOMESTIC))
+    kind_list.errorTitle = 'ประเภทเที่ยว'
+    kind_list.error = 'เลือกได้แค่ "%s" หรือ "%s"' % (EXPORT_DOC_TRIP_KIND_EXPORT, EXPORT_DOC_TRIP_KIND_DOMESTIC)
+    worksheet.add_data_validation(kind_list)
+    kind_letter = get_column_letter(EXPORT_DOC_EDIT_KIND_COL)
+    kind_list.add('%s%d:%s%d' % (kind_letter, EXPORT_DOC_EDIT_FIRST_ROW,
+                                 kind_letter, EXPORT_DOC_EDIT_FIRST_ROW + len(edit_rows) - 1))
+
+    for i, width in enumerate((14, 12, 18, 18, 22, 14, 14, 14, 12, 34, 20), start=1):
         worksheet.column_dimensions[get_column_letter(i)].width = width
     worksheet.freeze_panes = 'A%d' % EXPORT_DOC_EDIT_FIRST_ROW
 
@@ -15445,8 +15647,10 @@ def exportExcelTripEdit(request):
     response = HttpResponse(
         stream.getvalue(),
         content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    response['Content-Disposition'] = 'attachment; filename="trip_edit_%s_%s%s.xlsx"' % (
-        active, filters['selected_month'] or 'all', '_missing' if missing_only else '')
+    filename = 'trip_edit_%s_%s%s%s.xlsx' % (
+        active, filters['selected_month'] or 'all', '_missing' if missing_only else '',
+        _exportDocumentSourceFilePart(filters))
+    response['Content-Disposition'] = 'attachment; filename*=UTF-8\'\'%s' % quote(filename)
     return _exportDocumentMarkDownloadDone(request, response)
 
 
@@ -15483,6 +15687,9 @@ def uploadTripEdit(request):
     changes = []
     errors = []
     seen_ids = set()
+    # เที่ยวที่ตอนนี้ติ๊กเป็นในประเทศอยู่ : ใช้เทียบคอลัมน์ K ว่าเปลี่ยนจริงไหม โดยไม่ต้องยิง query ทีละแถว
+    domestic_now = set(ExportDocumentTripExclusion.objects.filter(is_excluded=True)
+                       .values_list('weight_id', flat=True))
 
     _exportProgressSet(request, 60, 'กำลังเทียบข้อมูลกับระบบ')
     last_row = worksheet.max_row
@@ -15520,7 +15727,19 @@ def uploadTripEdit(request):
             if value in (None, ''):
                 continue
             raw_values[attr] = (col, label, kind, value)
-        if not raw_values:
+        # คอลัมน์ K ประเภทเที่ยว : เอาเฉพาะแถวที่ค่าต่างจากสถานะตอนนี้ ช่องว่าง = ไม่เปลี่ยน
+        want_domestic = None
+        raw_kind = worksheet.cell(row=row, column=EXPORT_DOC_EDIT_KIND_COL).value
+        if isinstance(raw_kind, str):
+            raw_kind = raw_kind.strip()
+        if raw_kind not in (None, ''):
+            if raw_kind not in (EXPORT_DOC_TRIP_KIND_EXPORT, EXPORT_DOC_TRIP_KIND_DOMESTIC):
+                errors.append('แถว %s : %s "%s" ต้องเป็น "%s" หรือ "%s"'
+                              % (row, EXPORT_DOC_TRIP_KIND_LABEL, raw_kind,
+                                 EXPORT_DOC_TRIP_KIND_EXPORT, EXPORT_DOC_TRIP_KIND_DOMESTIC))
+            elif (raw_kind == EXPORT_DOC_TRIP_KIND_DOMESTIC) != (weight_id in domestic_now):
+                want_domestic = raw_kind == EXPORT_DOC_TRIP_KIND_DOMESTIC
+        if not raw_values and want_domestic is None:
             continue
 
 
@@ -15565,6 +15784,14 @@ def uploadTripEdit(request):
                     'new': '%.3f' % new_ton,
                 })
 
+        if want_domestic is not None:
+            fields.append({
+                'label': EXPORT_DOC_TRIP_KIND_LABEL,
+                'old': EXPORT_DOC_TRIP_KIND_EXPORT if want_domestic else EXPORT_DOC_TRIP_KIND_DOMESTIC,
+                'new': (EXPORT_DOC_TRIP_KIND_DOMESTIC + ' (ไม่นับในรายงาน)') if want_domestic
+                else (EXPORT_DOC_TRIP_KIND_EXPORT + ' (กลับมานับ)'),
+            })
+
         if not fields:
             continue
 
@@ -15574,6 +15801,8 @@ def uploadTripEdit(request):
             'doc_id': weight.doc_id or '',
             'fields': fields,
             'apply': apply_values,
+            # None = ไม่เปลี่ยนประเภทเที่ยว, True = ติ๊กเป็นในประเทศ, False = เปลี่ยนกลับเป็นส่งออก
+            'domestic': want_domestic,
         })
 
     if len(changes) > EXPORT_DOC_EDIT_MAX_CHANGES:
@@ -15612,6 +15841,8 @@ def confirmTripEdit(request):
     allowed_bws = set(_exportDocumentOwnPortBwsIds()) | set(_exportDocumentOtherBwsIds())
     applied = 0
     skipped = 0
+    marked_domestic = 0
+    marked_export = 0
 
     with transaction.atomic():
         for change in changes:
@@ -15623,24 +15854,49 @@ def confirmTripEdit(request):
                 skipped += 1
                 continue
 
-            for attr, value in (change.get('apply') or {}).items():
-                setattr(weight, attr, value)
-            weight.save()
+            apply_values = change.get('apply') or {}
+            # แถวที่เปลี่ยนแค่ประเภทเที่ยว ไม่ต้อง save ใบชั่ง (ไม่ให้เกิดประวัติการแก้ weight เปล่า ๆ)
+            if apply_values:
+                for attr, value in apply_values.items():
+                    setattr(weight, attr, value)
+                weight.save()
 
-            # ค้นด้วย weight_table_id (FK มี index) ไม่ใช่ weight_id ซึ่งไม่มี index
-            # ค่าเท่ากันเสมอ (signal ใส่ทั้งคู่จากใบเดียวกัน) แต่ weight_id ต้องไล่ทั้งตาราง ~2.8 แสนแถวทีละเที่ยว
-            # ไฟล์ 1,096 เที่ยวเคยค้างใน transaction นี้ 20+ นาที กดซ้ำแล้วเจอ Lock wait timeout (1205)
-            history = (WeightHistory.objects.filter(weight_table_id=weight.pk)
-                       .order_by('-update', '-id').first())
-            if history:
-                history.user_update = request.user
-                history.save()
+                # ค้นด้วย weight_table_id (FK มี index) ไม่ใช่ weight_id ซึ่งไม่มี index
+                # ค่าเท่ากันเสมอ (signal ใส่ทั้งคู่จากใบเดียวกัน) แต่ weight_id ต้องไล่ทั้งตาราง ~2.8 แสนแถวทีละเที่ยว
+                # ไฟล์ 1,096 เที่ยวเคยค้างใน transaction นี้ 20+ นาที กดซ้ำแล้วเจอ Lock wait timeout (1205)
+                history = (WeightHistory.objects.filter(weight_table_id=weight.pk)
+                           .order_by('-update', '-id').first())
+                if history:
+                    history.user_update = request.user
+                    history.save()
+
+            # ประเภทเที่ยว : จดในตารางของตัวเอง ไม่แตะใบชั่ง (ดู ExportDocumentTripExclusion)
+            want_domestic = change.get('domestic')
+            if want_domestic is not None:
+                exclusion, created = ExportDocumentTripExclusion.objects.get_or_create(
+                    weight_id=weight.pk,
+                    defaults={'is_excluded': want_domestic, 'created_by': request.user,
+                              'updated_by': request.user})
+                if not created and exclusion.is_excluded != want_domestic:
+                    exclusion.is_excluded = want_domestic
+                    exclusion.updated_by = request.user
+                    exclusion.save()
+                if want_domestic:
+                    marked_domestic += 1
+                else:
+                    marked_export += 1
             applied += 1
 
     request.session.pop(EXPORT_DOC_EDIT_SESSION_KEY, None)
-    messages.success(request, 'อัปเดตแล้ว %s เที่ยว%s'
-                              % (applied, ' (ข้าม %s เที่ยวที่ข้อมูลเปลี่ยนไปแล้ว)' % skipped
-                                 if skipped else ''))
+    kind_note = []
+    if marked_domestic:
+        kind_note.append('ติ๊กเป็นในประเทศ %s เที่ยว ไม่นับในรายงานแล้ว' % marked_domestic)
+    if marked_export:
+        kind_note.append('เปลี่ยนกลับเป็นส่งออก %s เที่ยว' % marked_export)
+    messages.success(request, 'อัปเดตแล้ว %s เที่ยว%s%s'
+                              % (applied,
+                                 ' (%s)' % ', '.join(kind_note) if kind_note else '',
+                                 ' (ข้าม %s เที่ยวที่ข้อมูลเปลี่ยนไปแล้ว)' % skipped if skipped else ''))
     return redirect('viewExportDocument')
 
 
@@ -15684,193 +15940,9 @@ def _exportDocumentRouteSummary(trip_rows):
     return result, totals
 
 
-# ---------- อนุมัติเที่ยวรายวันของหน้าเหมือง (วันที่ × ต้นทาง) ----------
-# หน้าเหมืองตรวจเที่ยวของวันหนึ่งแล้วกดอนุมัติ เก็บใน ExportDocumentDayApproval (1 แถว = 1 วัน × 1 ต้นทาง)
-# หน้าเหมืองแต่ละเหมืองมีคนดูแลแยกกัน (บางคนดูหลายที่) จึงอนุมัติแยกต้นทาง ใครเปิดหน้านี้ได้ก็กดได้ บันทึกชื่อคนกดไว้
-#
-# ระบบตรวจเองได้ 4 เรื่องตามด้านล่าง + ใบที่ประเภทการบรรทุกว่าง (เที่ยวที่ควรอยู่ในรายงานแต่หลุด)
-# ส่วน "เที่ยวครบไหม" ระบบไม่รู้ว่าวันนั้นควรมีกี่เที่ยว คนกดต้องเทียบกับหน้างานเอง (กล่องยืนยันตอนกดบอกจำนวนเที่ยว)
-EXPORT_DOC_APPROVAL_REASONS = (
-    ('no_team', 'ไม่ระบุทีม'),
-    ('no_origin_weight', 'ขาด นน.ต้นทาง'),
-    ('no_dest_weight', 'ขาด นน.ปลายทาง'),
-    ('no_weight_band', 'ไม่มีช่วงน้ำหนักที่แบก'),
-)
-EXPORT_DOC_APPROVAL_PROBLEM = 'problem'        # มีเที่ยวข้อมูลไม่ครบ กดอนุมัติไม่ได้
-EXPORT_DOC_APPROVAL_READY = 'ready'            # ระบบตรวจผ่าน รอคนอนุมัติ
-EXPORT_DOC_APPROVAL_APPROVED = 'approved'      # อนุมัติแล้ว และข้อมูลยังตรงกับตอนอนุมัติ
-EXPORT_DOC_APPROVAL_CHANGED = 'changed'        # เคยอนุมัติ แต่มีคนแก้ข้อมูลหลังจากนั้น ต้องตรวจใหม่
-EXPORT_DOC_APPROVAL_NO_ORIGIN = 'no_origin'    # หาแถวต้นทางในตาราง map ไม่เจอ ผูกการอนุมัติไม่ได้
-
-
-def _exportDocumentApprovalReasons(row):
-    """เหตุที่ทำให้เที่ยวนี้อนุมัติไม่ได้ (list ว่าง = ผ่าน)
-    ต้องผ่าน _exportDocumentAssignWeightCarried มาก่อน ถึงจะมี wc_status"""
-    reasons = []
-    if row.get('team_missing'):
-        reasons.append('no_team')
-    if row.get('origin_weight') is None:
-        reasons.append('no_origin_weight')
-    if row.get('dest_weight') is None:
-        reasons.append('no_dest_weight')
-    # ไม่มีสัญญา / น้ำหนักไม่เข้าช่วง = คอลัมน์ "ช่วงน้ำหนักที่แบก" ว่าง เที่ยวนี้คิดเงินไม่ได้
-    if row.get('wc_status') in ('no_contract', 'out_of_range'):
-        reasons.append('no_weight_band')
-    return reasons
-
-
-def _exportDocumentDayFingerprint(rows):
-    """ค่าย่อของเที่ยวทั้งชุด เปลี่ยนเมื่อเที่ยวเพิ่ม / หาย (รวมยกเลิกใบ) หรือแก้ช่องที่หน้าเหมืองรับผิดชอบ
-
-    ไม่รวมช่วงน้ำหนักที่แบก เพราะคิดจากสัญญาค่าขนส่งของบัญชี บัญชีแก้สัญญาแล้วไม่ควรทำให้ทุกวันกลายเป็น
-    "แก้หลังอนุมัติ" (ถ้าแก้สัญญาแล้วเที่ยวไม่มีช่วง สถานะจะขึ้น "มีปัญหา" ให้เองอยู่แล้ว)
-    """
-    parts = sorted(
-        (r['weight_id'], r.get('doc_id') or '', str(r.get('origin_weight')), str(r.get('dest_weight')),
-         r.get('team_id') or '', r.get('stone') or '', r.get('car_registration') or '')
-        for r in rows)
-    return hashlib.sha256(repr(parts).encode('utf-8')).hexdigest()
-
-
-def _exportDocumentDayApprovals(trip_rows, carry_empty_rows=(), self_pickup_rows=()):
-    """จัดเที่ยวเป็นกลุ่ม วันที่ × ต้นทาง พร้อมสถานะอนุมัติ (อ่าน db อย่างเดียว ไม่เขียน)
-
-    trip_rows        : แถวรายเที่ยวในรายงาน ผ่าน _exportDocumentAssignWeightCarried แล้ว
-    carry_empty_rows : ใบที่ประเภทการบรรทุกว่างแต่เส้นทางมีราคาแล้ว = เที่ยวที่หลุดจากรายงาน
-                       นับเป็นปัญหาของวันนั้นด้วย ไม่งั้นจะอนุมัติไปทั้งที่เที่ยวไม่ครบ
-    self_pickup_rows : ใบ "รับเอง" ที่มีทีม เส้นทางมีราคาแล้ว (ดู EXPORT_DOC_SELF_PICKUP)
-                       เตือนอย่างเดียว ไม่เปลี่ยนสถานะ · ติดไปกับวันที่มีเที่ยวในรายงานอยู่แล้วเท่านั้น
-                       (วันที่มีแต่ใบรับเอง ไม่เปิดช่องใหม่ ไม่งั้นช่องนั้นจะกลายเป็น "มีปัญหา")
-    คืน list ของ dict เรียงวันที่ล่าสุดก่อน แล้วตามชื่อต้นทาง
-    """
-    groups = OrderedDict()
-
-    def group_of(r):
-        key = (r['date'], r.get('origin_map_id'))
-        g = groups.get(key)
-        if g is None:
-            g = groups[key] = {'date': r['date'], 'origin_id': r.get('origin_map_id'),
-                               'origin': r.get('origin') or '-', 'rows': [], 'carry_empty': 0,
-                               'carry_rows': [], 'self_pickup_rows': []}
-        return g
-
-    for r in trip_rows:
-        if r.get('date') is not None:
-            group_of(r)['rows'].append(r)
-    for r in carry_empty_rows:
-        if r.get('date') is not None:
-            g = group_of(r)
-            g['carry_empty'] += 1
-            g['carry_rows'].append(r)
-    for r in self_pickup_rows:
-        g = groups.get((r.get('date'), r.get('origin_map_id')))
-        if g is not None:
-            g['self_pickup_rows'].append(r)
-
-    keys = [k for k in groups if k[1] is not None]
-    approvals = {}
-    if keys:
-        for a in (ExportDocumentDayApproval.objects
-                  .filter(date__in={k[0] for k in keys}, origin_id__in={k[1] for k in keys})
-                  .select_related('approved_by')):
-            approvals[(a.date, a.origin_id)] = a
-
-    items = []
-    for key, g in groups.items():
-        counts = OrderedDict((code, 0) for code, _label in EXPORT_DOC_APPROVAL_REASONS)
-        problem_trips = 0
-        for r in g['rows']:
-            reasons = _exportDocumentApprovalReasons(r)
-            r['approval_problems'] = [dict(EXPORT_DOC_APPROVAL_REASONS)[code] for code in reasons]
-            if reasons:
-                problem_trips += 1
-            for code in reasons:
-                counts[code] += 1
-        fingerprint = _exportDocumentDayFingerprint(g['rows'])
-        approval = approvals.get(key)
-        if g['origin_id'] is None:
-            status = EXPORT_DOC_APPROVAL_NO_ORIGIN
-        elif problem_trips or g['carry_empty'] or not g['rows']:
-            status = EXPORT_DOC_APPROVAL_PROBLEM
-        elif approval is None:
-            status = EXPORT_DOC_APPROVAL_READY
-        elif approval.fingerprint == fingerprint:
-            status = EXPORT_DOC_APPROVAL_APPROVED
-        else:
-            status = EXPORT_DOC_APPROVAL_CHANGED
-        # รายการเที่ยวทั้งวัน โชว์ในหน้าต่างยืนยันอนุมัติ (ตารางรายเที่ยวของหน้าเว็บแบ่งหน้า / กรองได้ ใช้แทนไม่ได้)
-        trip_list = sorted(g['rows'], key=lambda r: (str(r.get('doc_id') or ''), r['weight_id']))
-        items.append({
-            'date': g['date'],
-            'origin_id': g['origin_id'],
-            'origin': g['origin'],
-            'trips': len(g['rows']),
-            'trip_list': trip_list,
-            'totals': {k: sum(r[k] for r in g['rows'] if r.get(k) is not None)
-                       for k in ('origin_weight', 'dest_weight', 'pay_weight')},
-            'problem_trips': problem_trips,
-            'problems': [(label, counts[code]) for code, label in EXPORT_DOC_APPROVAL_REASONS if counts[code]],
-            'carry_empty': g['carry_empty'],
-            # ใบที่หลุดจากรายงานเพราะประเภทการบรรทุกว่าง โชว์ในหน้าดูรายวันเลย ไม่ต้องข้ามไปหน้า export
-            'carry_list': sorted(g['carry_rows'], key=lambda r: (str(r.get('doc_id') or ''), r['weight_id'])),
-            # ใบ "รับเอง" ที่มีทีม : เตือนอย่างเดียว ไม่มีผลกับ status
-            'self_pickup': len(g['self_pickup_rows']),
-            'self_pickup_list': sorted(g['self_pickup_rows'],
-                                       key=lambda r: (str(r.get('doc_id') or ''), r['weight_id'])),
-            'fingerprint': fingerprint,
-            'approval': approval,
-            'status': status,
-        })
-    items.sort(key=lambda i: (-i['date'].toordinal(), str(i['origin'])))
-    return items
-
-
-def _exportDocumentApprovalBoard(items):
-    """จัดเป็นตาราง แถว = วันที่ (ล่าสุดก่อน) · คอลัมน์ = ต้นทาง
-    คนที่ดูหลายเหมืองเห็นทุกเหมืองของวันเดียวกันในแถวเดียว ช่องที่ไม่มีเที่ยวเป็น None"""
-    if not items:
-        return None
-    origins = OrderedDict()
-    for i in sorted(items, key=lambda i: str(i['origin'])):
-        origins.setdefault(i['origin_id'], i['origin'])
-    by_key = {(i['date'], i['origin_id']): i for i in items}
-    dates = sorted({i['date'] for i in items}, reverse=True)
-    counts = {s: 0 for s in (EXPORT_DOC_APPROVAL_PROBLEM, EXPORT_DOC_APPROVAL_READY,
-                             EXPORT_DOC_APPROVAL_APPROVED, EXPORT_DOC_APPROVAL_CHANGED,
-                             EXPORT_DOC_APPROVAL_NO_ORIGIN)}
-    for i in items:
-        counts[i['status']] += 1
-    return {
-        'origins': [{'id': k, 'name': v} for k, v in origins.items()],
-        'rows': [{'date': d, 'cells': [by_key.get((d, oid)) for oid in origins]} for d in dates],
-        'counts': counts,
-        'total': len(items),
-    }
-
-
-def _exportDocumentApprovalMonth(request, selected_month):
-    """เที่ยวทั้งเดือนของแท็บที่เปิดอยู่ จัดเป็น วันที่ × ต้นทาง พร้อมสถานะ (หน้า /exportDocument/approval/)
-
-    คืน (items, filters, month_list) · items ว่างถ้าแท็บนี้อนุมัติไม่ได้ (แท็บท่าเรือ / ไม่มีต้นทาง)
-    แท็บท่าเรือเห็นเฉพาะเที่ยวที่ชั่งที่ท่าเรือนั้น (ไม่ครบทั้งต้นทาง) จึงอนุมัติจากแท็บท่าเรือไม่ได้
-    ใช้ขอบเขตของ _exportDocumentQuerySet ชุดเดียวกับหน้า export (ส่งแค่เดือน ไม่มีตัวกรองอื่น)
-    """
-    qs, filters, month_list = _exportDocumentQuerySet(request, params={'month': selected_month})
-    if not filters['selected_month'] or filters['tab_no_origin'] or filters['tab_is_port']:
-        return [], filters, month_list
-    own_port_bws = filters['own_port_bws']
-    own_port_customers = filters['own_port_customers']
-    rows = _exportDocumentRows(qs, own_port_bws, own_port_customers)
-    _rate_rows, weight_carried_by_key, _stats = _exportDocumentRatePlan(rows, filters['selected_month'])
-    _exportDocumentAssignWeightCarried(rows, weight_carried_by_key)
-    carry_rows = _exportDocumentRows(filters['carry_empty_qs'], own_port_bws, own_port_customers)
-    self_pickup_rows = _exportDocumentRows(filters['self_pickup_qs'], own_port_bws, own_port_customers)
-    return _exportDocumentDayApprovals(rows, carry_rows, self_pickup_rows), filters, month_list
-
-
 def _userHasCompanyTab(user, company_code):
     """แท็บใน session เป็นบริษัทที่ผูกกับ UserProfile ของผู้ใช้จริงไหม
-    setSessionCompany ใส่รหัสอะไรลง session ก็ได้ งานที่เขียนข้อมูลแทนเหมือง (อนุมัติ / ยกเลิก)
+    setSessionCompany ใส่รหัสอะไรลง session ก็ได้ งานที่เขียนข้อมูล (บันทึกการแบ่งนาม / ลำดับที่ออกใบปะหน้า)
     จึงเชื่อแท็บใน session อย่างเดียวไม่ได้ · ALL ไม่มีแถวใน BaseCompany : ให้เฉพาะคนที่มีแท็บร้อยเกาะ"""
     codes = set(BaseCompany.objects.filter(userprofile__user=user).values_list('code', flat=True))
     return company_code in codes or (company_code == 'ALL' and 'ROI' in codes)
@@ -15879,175 +15951,6 @@ def _userHasCompanyTab(user, company_code):
 def _plainText(message, status=200):
     """ข้อความตอบกลับแบบ text ธรรมดา : ข้อความมีชื่อนาม / ชื่อหินจากข้อมูล ห้ามให้เบราว์เซอร์ตีความเป็น HTML"""
     return HttpResponse(message, content_type='text/plain; charset=utf-8', status=status)
-
-
-def _exportDocumentTabOwnsOrigin(company_code, origin_id):
-    """แท็บนี้ดูแลต้นทางนี้ไหม : แท็บร้อยเกาะ / ทั้งหมด = ทุกต้นทาง · แท็บเหมือง = แถว map ที่ผูกกับบริษัทนั้น
-    แท็บท่าเรือไม่ดูแลต้นทางไหนเลย (กติกาเดียวกับ _exportDocumentTabOriginQ)
-    ใช้กันทั้งปุ่มอนุมัติและยกเลิก ไม่ให้แท็บหนึ่งไปแตะการอนุมัติของเหมืองที่ไม่ใช่ของตัวเอง"""
-    if company_code in COMPANY_TAB_SEES_ALL:
-        return True
-    if _exportDocumentTabIsPort(company_code, _exportDocumentOwnPortBwsIds()):
-        return False
-    return BaseCompanyMapBaseCustomer.objects.filter(id=origin_id, base_company__code=company_code).exists()
-
-
-def _exportDocumentApprovalDayCell(board, selected_origin, date_from, date_to):
-    """ช่องของตารางอนุมัติที่ตรงกับหน้าดูรายวัน (วันเดียว + ต้นทางเดียว) หรือ None"""
-    if not board or not selected_origin or not date_from or date_from != date_to:
-        return None
-    day = datetime.strptime(date_from, '%Y-%m-%d').date()
-    origin_id = int(selected_origin)
-    for row in board['rows']:
-        if row['date'] == day:
-            return next((c for c in row['cells'] if c and c['origin_id'] == origin_id), None)
-    return None
-
-
-def _exportDocumentApprovalItem(request, day, origin_id):
-    """สถานะของ วันที่ × ต้นทาง คำนวณใหม่จาก db (ไม่เชื่อค่าที่หน้าเว็บส่งมา)
-    คืน None ถ้าแท็บนี้ไม่เห็นเที่ยวของต้นทางนั้นในวันนั้นเลย"""
-    month = day.strftime('%Y-%m')
-    qs, filters, _months = _exportDocumentQuerySet(request, params={'month': month})
-    if filters['tab_no_origin'] or filters['tab_is_port']:
-        return None
-    own_port_bws = filters['own_port_bws']
-    own_port_customers = filters['own_port_customers']
-    rows = [r for r in _exportDocumentRows(qs.filter(date=day), own_port_bws, own_port_customers)
-            if r.get('origin_map_id') == origin_id]
-    carry_rows = [r for r in _exportDocumentRows(filters['carry_empty_qs'].filter(date=day),
-                                                 own_port_bws, own_port_customers)
-                  if r.get('origin_map_id') == origin_id]
-    if not rows and not carry_rows:
-        return None
-    self_pickup_rows = [r for r in _exportDocumentRows(filters['self_pickup_qs'].filter(date=day),
-                                                       own_port_bws, own_port_customers)
-                        if r.get('origin_map_id') == origin_id]
-    _rate_rows, weight_carried_by_key, _stats = _exportDocumentRatePlan(rows, month)
-    _exportDocumentAssignWeightCarried(rows, weight_carried_by_key)
-    return _exportDocumentDayApprovals(rows, carry_rows, self_pickup_rows)[0]
-
-
-@login_required(login_url='login')
-def exportDocumentApproveDay(request):
-    """กดอนุมัติ / ยกเลิกอนุมัติ ของ วันที่ × ต้นทาง จากตารางอนุมัติรายวันบนหน้า /exportDocument/
-
-    ตอนอนุมัติ ตรวจใหม่จาก db ทุกครั้ง : ต้องไม่มีเที่ยวที่ข้อมูลไม่ครบ และข้อมูลต้องตรงกับที่คนกดเห็นบนจอ
-    (fingerprint ที่หน้าเว็บส่งมา) ไม่งั้นจะเป็นการอนุมัติของที่ไม่ได้ดูจริง เช่น มีคนแก้ระหว่างที่เปิดหน้าค้างไว้
-    """
-    if request.method != 'POST':
-        return redirect('viewExportDocumentApproval')
-    if 'company_code' not in request.session:
-        return redirect('logout')
-    next_url = request.POST.get('next') or ''
-    if not url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()},
-                                           require_https=request.is_secure()):
-        next_url = reverse('viewExportDocumentApproval')
-    try:
-        day = datetime.strptime(request.POST.get('date') or '', '%Y-%m-%d').date()
-        origin_id = int(request.POST.get('origin') or '')
-    except ValueError:
-        messages.error(request, 'ข้อมูลที่ส่งมาไม่ถูกต้อง (วันที่ / ต้นทาง)')
-        return redirect(next_url)
-    day_label = day.strftime('%d/%m/%Y')
-    action = request.POST.get('action')
-    code = request.session['company_code']
-    if not _userHasCompanyTab(request.user, code) or not _exportDocumentTabOwnsOrigin(code, origin_id):
-        messages.error(request, 'ต้นทางนี้ไม่ได้อยู่ในแท็บบริษัทที่เปิดอยู่ อนุมัติ / ยกเลิกจากแท็บนี้ไม่ได้')
-        return redirect(next_url)
-
-    if action == 'revoke':
-        # ลบแถวเดียวด้วยคีย์ unique (วันที่, ต้นทาง)
-        deleted, _detail = ExportDocumentDayApproval.objects.filter(date=day, origin_id=origin_id).delete()
-        if deleted:
-            messages.success(request, 'ยกเลิกการอนุมัติวันที่ %s แล้ว' % day_label)
-        else:
-            messages.error(request, 'วันที่ %s ยังไม่ได้อนุมัติอยู่แล้ว' % day_label)
-        return redirect(next_url)
-    if action != 'approve':
-        messages.error(request, 'ไม่รู้จักคำสั่งนี้')
-        return redirect(next_url)
-
-    item = _exportDocumentApprovalItem(request, day, origin_id)
-    if item is None:
-        messages.error(request, 'ไม่พบเที่ยวของวันที่ %s ต้นทางนี้ในแท็บที่เปิดอยู่' % day_label)
-        return redirect(next_url)
-    name = item['origin']
-    if item['status'] == EXPORT_DOC_APPROVAL_PROBLEM:
-        detail = ', '.join('%s %d' % (label, n) for label, n in item['problems'])
-        if item['carry_empty']:
-            detail = ', '.join(filter(None, [detail, 'ประเภทการบรรทุกว่าง %d' % item['carry_empty']]))
-        messages.error(request, 'วันที่ %s %s ยังมีเที่ยวที่ข้อมูลไม่ครบ (%s) แก้ก่อนแล้วค่อยอนุมัติ'
-                       % (day_label, name, detail))
-        return redirect(next_url)
-    if request.POST.get('fingerprint') != item['fingerprint']:
-        messages.error(request, 'ข้อมูลวันที่ %s %s เปลี่ยนไประหว่างที่เปิดหน้านี้อยู่ (ตอนนี้มี %d เที่ยว) '
-                                'กรุณาตรวจอีกครั้งแล้วค่อยกดอนุมัติ' % (day_label, name, item['trips']))
-        return redirect(next_url)
-    ExportDocumentDayApproval.objects.update_or_create(
-        date=day, origin_id=origin_id,
-        defaults={'trip_count': item['trips'], 'fingerprint': item['fingerprint'],
-                  'approved_by': request.user, 'approved_at': dj_timezone.now()})
-    messages.success(request, 'อนุมัติวันที่ %s %s (%d เที่ยว) แล้ว' % (day_label, name, item['trips']))
-    return redirect(next_url)
-
-
-def _exportDocumentApprovalNeighbours(board, day_item):
-    """วันก่อนหน้า / ถัดไปของต้นทางเดียวกันที่มีเที่ยว (ปุ่มเลื่อนวันในหน้าดูรายวัน) คืน (ก่อนหน้า, ถัดไป)"""
-    days = sorted(c['date'] for row in board['rows'] for c in row['cells']
-                  if c and c['origin_id'] == day_item['origin_id'])
-    i = days.index(day_item['date'])
-    return (days[i - 1] if i > 0 else None), (days[i + 1] if i + 1 < len(days) else None)
-
-
-@login_required(login_url='login')
-def viewExportDocumentApproval(request):
-    """หน้าเหมือง : ตรวจและอนุมัติเที่ยวรายวัน (แยกจากหน้า /exportDocument/ ที่ข้อมูลเยอะอยู่แล้ว)
-
-    ไม่มี ?date= : ตารางรวม แถว = วันที่ · คอลัมน์ = ต้นทาง · ช่อง = สถานะ
-    มี ?date= & ?origin= : หน้าดูรายวัน รายเที่ยวของวันนั้น ต้นทางนั้น + ปุ่มอนุมัติ / ยกเลิก
-      ?problems=1 : เหลือเฉพาะเที่ยวที่ทำให้อนุมัติไม่ได้
-    """
-    try:
-        active = request.session['company_code']
-    except KeyError:
-        return redirect('logout')
-
-    items, filters, month_list = _exportDocumentApprovalMonth(request, request.GET.get('month') or '')
-    selected_month = filters['selected_month']
-    board = _exportDocumentApprovalBoard(items)
-
-    selected_date = request.GET.get('date') or ''
-    selected_origin = request.GET.get('origin') or ''
-    day = None
-    if board and selected_origin.isdigit():
-        try:
-            day = _exportDocumentApprovalDayCell(board, selected_origin, selected_date, selected_date)
-        except ValueError:
-            day = None
-    only_problems = request.GET.get('problems') == '1'
-    day_trips = []
-    prev_day = next_day = None
-    if day:
-        day_trips = [t for t in day['trip_list'] if t['approval_problems']] if only_problems else day['trip_list']
-        prev_day, next_day = _exportDocumentApprovalNeighbours(board, day)
-
-    context = {
-        'export_document_page': 'active',
-        active: 'active',
-        'month_list': month_list,
-        'selected_month': selected_month,
-        'tab_no_origin': filters['tab_no_origin'],
-        'tab_is_port': filters['tab_is_port'],
-        'board': board,
-        'day': day,
-        'day_trips': day_trips,
-        'only_problems': only_problems,
-        'prev_day': prev_day,
-        'next_day': next_day,
-        'carry_type': EXPORT_DOC_CARRY_TYPE,
-    }
-    return render(request, 'exportDocument/approvalExportDocument.html', context)
 
 
 # ใบสรุปหน้าเหมือง : ทำตามไฟล์ที่หน้างานทำจริง (ตัวอย่าง "กงตาก3-ปัญจะใหม่ ต.ค69 แร่ยิปซั่ม6นิ้ว.xlsx")
@@ -16515,9 +16418,10 @@ def _mineSummaryWriteOriginSummary(worksheet, origin, pairs, month_label):
     worksheet.sheet_properties.pageSetUpPr.fitToPage = True
 
 
-def _mineSummaryWorkbook(trip_rows, month_label, covers=None):
+def _mineSummaryWorkbook(trip_rows, month_label, covers=None, source_label=''):
     """ใบสรุปหน้าเหมือง ตามรูปแบบไฟล์ที่หน้างานทำ : สารบัญ -> ต่อเหมือง (สรุป -> ต่อท่า : รายเที่ยว + ใบปะหน้า)
     covers = _mineSummaryCovers (เลขที่ / วันที่ใบปะหน้าที่บันทึกไว้)
+    source_label = ชื่อแหล่งใบชั่งที่เลือก (ว่าง = แบบเดิม ไม่เขียน) ลงไว้ที่สารบัญ ใบปะหน้าเป็นหนังสือทางการจึงไม่ใส่
 
     trip_rows มาจาก _exportDocumentRows ที่เติม weight_carried แล้ว (ดู exportExcelMineSummary)
     """
@@ -16558,6 +16462,9 @@ def _mineSummaryWorkbook(trip_rows, month_label, covers=None):
     index['A2'] = ('ยังขาด นน.ปลายทางรวม %s เที่ยว — ยังไม่ควรส่งบัญชี' % total_missing
                    if total_missing else 'น้ำหนักปลายทางครบทุกเที่ยว')
     _mineSummaryFont(index['A2'], bold=True, color='C00000' if total_missing else '2E7D32')
+    if source_label:
+        index['A3'] = 'แหล่งใบชั่ง : %s' % source_label
+        _mineSummaryFont(index['A3'], bold=True, color='9C5700')
     heads = ['ต้นทาง', 'ปลายทาง', 'เที่ยว', 'ขาด นน.ปลายทาง', 'สรุปเหมือง', 'รายเที่ยว', 'ใบปะหน้า']
     for col, text in enumerate(heads, start=1):
         _mineSummaryFont(index.cell(4, col), bold=True, fill='1F4E78', color='FFFFFF')
@@ -16651,7 +16558,7 @@ def saveMineSummaryCovers(request):
             ExportDocumentCoverNumber.objects.update_or_create(
                 month=month_start, origin=origin, destination=destination,
                 defaults={'doc_no': doc_no, 'doc_date': doc_date, 'updated_by': request.user})
-    messages.success(request, 'บันทึกที่ / วันที่ ใบปะหน้า %d ใบแล้ว ออกไฟล์ใบสรุปหน้าเหมืองแล้วจะขึ้นในใบปะหน้า' % len(items))
+    messages.success(request, 'บันทึกลำดับที่ออก / วันที่ ใบปะหน้า %d ใบแล้ว ออกไฟล์ใบสรุปหน้าเหมืองแล้วจะขึ้นในใบปะหน้า' % len(items))
     return redirect(back)
 
 
@@ -16682,7 +16589,8 @@ def exportExcelMineSummary(request):
     _exportProgressSet(request, 60, 'กำลังทำใบสรุป %s เที่ยว' % len(rows))
     workbook = _mineSummaryWorkbook(
         rows, _exportDocumentThaiMonth(selected_month) if selected_month else 'ทุกเดือน',
-        _mineSummaryCovers(selected_month))
+        _mineSummaryCovers(selected_month),
+        _exportDocumentSourceNote(filters))
 
     _exportProgressSet(request, 85, 'กำลังบันทึกไฟล์')
     stream = BytesIO()
@@ -16691,7 +16599,8 @@ def exportExcelMineSummary(request):
     response = HttpResponse(
         stream.getvalue(),
         content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    filename = 'mine_summary_%s_%s.xlsx' % (active, selected_month or 'all')
+    filename = 'mine_summary_%s_%s%s.xlsx' % (active, selected_month or 'all',
+                                              _exportDocumentSourceFilePart(filters))
     response['Content-Disposition'] = 'attachment; filename*=UTF-8\'\'%s' % quote(filename)
     return _exportDocumentMarkDownloadDone(request, response)
 
@@ -16728,10 +16637,37 @@ def _exportDocumentMineCoverFormulas(conditions):
             + ['=SUMIFS(%s,%s)' % (rng(col), cond) for col in sum_cols])
 
 
+def _exportDocumentMineCoverNumbers(pairs, covers):
+    """ลำดับที่ออก / วันที่ ที่หน้าเหมืองบันทึกไว้ (ขั้น ④ ของหน้า /exportDocument/) ของเส้นทางที่อยู่ในไฟล์นี้
+    ใบสรุปหน้าเหมืองมี 1 ใบปะหน้าต่อ 1 เส้นทาง เลขจึงผูกกับเส้นทาง แต่ไฟล์บัญชี 1 ไฟล์รวมหลายเส้นทางในชีตเดียว
+    คืน (บรรทัด ที่, บรรทัด วันที่, {เส้นทาง: 'ที่ xx'})
+      ที่    = เลขของทุกเส้นทางในไฟล์ต่อกันด้วย "," (เส้นที่ยังไม่บันทึกไม่ใส่) · ไม่มีเลยเว้นจุดไว้เขียนเอง
+      วันที่ = ใส่เมื่อทุกเส้นที่บันทึกไว้ลงวันเดียวกัน (ต่างวันกันไม่รู้จะใช้วันไหน เว้นจุดไว้)
+      แถวชื่อเส้นทางในตารางต่อท้าย (ที่ xx) ของเส้นนั้น คนอ่านจะได้รู้ว่าเลขไหนเป็นของเส้นไหน"""
+    numbers, dates, per_route = [], set(), {}
+    for pair in pairs:
+        saved = covers.get((pair[0] or '-', pair[1] or '-'))
+        if saved and saved.doc_no:
+            per_route[pair] = 'ที่ %s' % saved.doc_no
+            if saved.doc_no not in numbers:
+                numbers.append(saved.doc_no)
+        if saved and saved.doc_date:
+            dates.add(saved.doc_date)
+    dots = '........................................'
+    no_line = 'ที่ %s' % (', '.join(numbers) if numbers else dots)
+    date_line = 'วันที่ %s' % (_mineSummaryThaiDate(dates.pop()) if len(dates) == 1 else dots)
+    return no_line, date_line, per_route
+
+
 def _exportDocumentWriteMineCover(worksheet, rows, selected_month):
     """บันทึกถึงผู้อำนวยการฝ่ายผลิต + ตารางสรุป เส้นทาง -> สินค้า -> ทีม ทุกเส้นทางต่อกันในชีตเดียว + ผลรวมทั้งหมด
-    สีแต่ละระดับชุดเดียวกับใบสรุปหน้าเหมือง (MINE_SUMMARY_LEVEL_STYLE) เลขที่ / วันที่ / ผู้ลงนาม เว้นให้กรอกเอง"""
+    สีแต่ละระดับชุดเดียวกับใบสรุปหน้าเหมือง (MINE_SUMMARY_LEVEL_STYLE)
+    ที่ / วันที่ ใช้ลำดับที่ออกที่หน้าเหมืองบันทึกไว้ (_exportDocumentMineCoverNumbers) ผู้ลงนามเว้นให้กรอกเอง
+    หัวคอลัมน์น้ำหนักมี (ตัน) แบบใบสรุปหน้าเหมือง"""
     month_label = _exportDocumentThaiMonth(selected_month) if selected_month else ''
+    route_pairs = sorted({(r['origin'] or '', r['destination'] or '') for r in rows})
+    no_line, date_line, route_numbers = _exportDocumentMineCoverNumbers(
+        route_pairs, _mineSummaryCovers(selected_month))
     thin = Side(style='thin')
     hair = Side(style='hair')
     medium = Side(style='medium')
@@ -16739,8 +16675,8 @@ def _exportDocumentWriteMineCover(worksheet, rows, selected_month):
         worksheet.column_dimensions[get_column_letter(col)].width = width
 
     lines = [
-        (1, 1, 'ที่ ........................................'),
-        (2, 4, 'วันที่ ........................................'),
+        (1, 1, no_line),
+        (2, 4, date_line),
         (3, 1, 'เรื่อง        รายงานผลการขนส่งหินจากเหมืองไปท่าเรือ ประจำเดือน %s' % month_label),
         (4, 1, 'เรียน        ผู้อำนวยการฝ่ายผลิตฯ'),
         (5, 1, '               ขอส่งรายงานผลการขนส่งหิน ประจำเดือน %s ตามรายละเอียดดังนี้' % month_label),
@@ -16777,17 +16713,20 @@ def _exportDocumentWriteMineCover(worksheet, rows, selected_month):
                              fmt=fmt, align=align, border=border)
 
     top = 7
-    paint(top, ['ต้นทาง - ปลายทาง / สินค้า / ทีม', 'เที่ยว', 'นน.ต้นทาง', 'นน.ปลายทาง', 'นน.ส่วนต่าง',
-                'นน.จ่ายค่าบรรทุก'], 'head', Border(left=thin, right=thin, top=thin, bottom=thin))
-    worksheet.row_dimensions[top].height = 24
+    paint(top, ['ต้นทาง - ปลายทาง / สินค้า / ทีม', 'เที่ยว', 'นน.ต้นทาง (ตัน)', 'นน.ปลายทาง (ตัน)',
+                'นน.ส่วนต่าง (ตัน)', 'นน.จ่ายค่าบรรทุก (ตัน)'], 'head',
+          Border(left=thin, right=thin, top=thin, bottom=thin))
+    worksheet.row_dimensions[top].height = 42   # หัวยาวขึ้น (ตัน) ตัดเป็น 2 บรรทัด แบบใบสรุปหน้าเหมือง
     box = Border(left=thin, right=thin, top=thin, bottom=thin)
     row = top
     for (origin, destination) in sorted(pairs):
         products = pairs[(origin, destination)]
         route = [('B', origin), ('C', destination)]
         row += 1
-        paint(row, [_mineSummaryRouteLabel(origin or '-', destination or '-')]
-              + _exportDocumentMineCoverFormulas(route), 'route', box)
+        label = _mineSummaryRouteLabel(origin or '-', destination or '-')
+        if (origin, destination) in route_numbers:
+            label = '%s (%s)' % (label, route_numbers[(origin, destination)])
+        paint(row, [label] + _exportDocumentMineCoverFormulas(route), 'route', box)
         for (stone, band) in sorted(products):
             product = products[(stone, band)]
             product_cond = route + [('D', stone), ('E', band)]
@@ -16900,6 +16839,8 @@ def _exportDocumentAccountingWorkbook(request, rows, rate_rows, rate_stats, fuel
     _exportDocumentReplaceMineSheet(workbook, rows, selected_month)
     trip_teams = {r['team'] for r in rows}
     _exportDocumentWriteRateSheet(workbook, rate_rows, rate_stats, fuel_lines, trip_teams)
+    _exportDocumentWeightRangeList(workbook, CarryingweightRate.objects.order_by('min_weight', 'max_weight', 'id')
+                                   .values_list('name', flat=True))
     _exportDocumentWriteFuelSheet(workbook, rows, fuel_lines, rate_stats)
     _exportDocumentWriteRateViewSheet(workbook, rows, selected_month)
 
@@ -17092,7 +17033,8 @@ def exportExcelExportDocument(request):
     if filters['selected_date_from'] or filters['selected_date_to']:
         date_part = ' %sถึง%s' % (filters['selected_date_from'] or 'ต้นเดือน',
                                   filters['selected_date_to'] or 'สิ้นเดือน')
-    filename = 'trip_report_%s_%s%s%s.xlsx' % (active, selected_month or 'all', date_part, origin_part)
+    filename = 'trip_report_%s_%s%s%s%s.xlsx' % (active, selected_month or 'all', date_part, origin_part,
+                                                 _exportDocumentSourceFilePart(filters))
     response['Content-Disposition'] = 'attachment; filename*=UTF-8\'\'%s' % quote(filename)
     return _exportDocumentMarkDownloadDone(request, response)
 
@@ -17108,7 +17050,8 @@ def exportExcelExportDocument(request):
 #
 # ไฟล์ของนาม = เที่ยวของแถวที่นามนี้รับ น้ำหนักจริง · แถวที่แบ่งหลายนาม เขียนสัดส่วน (ตันที่รับ ÷ ตันของแถว)
 # ลงคอลัมน์ AD ของบันทึกรายเที่ยว แล้วชีตสรุปของ template v22 คูณสัดส่วนเอง : ค่าขนส่ง = อัตรา × ตันที่รับ
-# oil : ยังไม่แบ่งตามนาม (บัญชีหักเองตอนจ่าย) ไฟล์ของนามติดชีต oil ไว้ดู แต่สรุปจ่ายรถร่วมไม่หัก
+# oil : ไฟล์ของนามหักค่าน้ำมันทั้งเดือนของทีมที่อยู่ในไฟล์ (สูตร SUMIF ของ template ช่อง "หักค่าใช้จ่าย")
+#       ไม่แบ่งตามนาม : ทีมที่แบ่งให้หลายนามโดนหักเต็มทุกไฟล์ หน้าเว็บเตือนให้บัญชีหักไฟล์เดียว
 
 # ไม่ใช่นามที่จ่าย : แท็บรวมทุกบริษัท กับร้อยเกาะ (ผู้รับเงิน)
 EXPORT_DOC_PAYER_EXCLUDED_COMPANIES = ('ALL', 'ROI')
@@ -17152,11 +17095,12 @@ def _exportDocumentMonthStart(selected_month):
     return date(int(year), int(month), 1)
 
 
-def _exportDocumentPayerScope(request, selected_month):
+def _exportDocumentPayerScope(request, selected_month, source=EXPORT_DOC_SOURCE_DEDUP):
     """เที่ยวทั้งเดือนทุกต้นทาง คืน (rows, filters, month_list)
     rows = None ถ้าแท็บนี้ไม่ได้เห็นทุกต้นทาง (ยอดที่แบ่งต้องเป็นยอดของทั้งเดือน ไม่ใช่ของเหมืองเดียว)
-    rows เติมช่วงน้ำหนักที่แบกแล้ว เพราะช่วงเป็นส่วนหนึ่งของแถวทีม (สินค้า = หิน(ช่วง) แบบใบปะหน้า)"""
-    qs, filters, month_list = _exportDocumentQuerySet(request, params={'month': selected_month})
+    rows เติมช่วงน้ำหนักที่แบกแล้ว เพราะช่วงเป็นส่วนหนึ่งของแถวทีม (สินค้า = หิน(ช่วง) แบบใบปะหน้า)
+    source = แหล่งใบชั่ง (ดู _exportDocumentDuplicateTicketsQ) หน้าแบ่งนามเลือกได้ ไฟล์ของนามใช้แหล่งที่บันทึกไว้"""
+    qs, filters, month_list = _exportDocumentQuerySet(request, params={'month': selected_month, 'source': source})
     if not filters['tab_sees_all'] or not filters['selected_month']:
         return None, filters, month_list
     rows = _exportDocumentRows(qs, filters['own_port_bws'], filters['own_port_customers'])
@@ -17166,6 +17110,31 @@ def _exportDocumentPayerScope(request, selected_month):
     for r in rows:
         r['credit'] = _exportDocumentTripCredit(r, credits)
     return rows, filters, month_list
+
+
+def _exportDocumentPayerCardSetOf(selected_month):
+    """การ์ดที่บันทึกไว้ของเดือน (None = ยังไม่เคยบันทึกจากหน้าการ์ด)"""
+    if not selected_month:
+        return None
+    return (ExportDocumentPayerCardSet.objects.filter(month=_exportDocumentMonthStart(selected_month))
+            .select_related('updated_by').first())
+
+
+def _exportDocumentPayerSavedSource(card_set):
+    """แหล่งใบชั่งที่ใช้ตอนบันทึกการแบ่งนามของเดือน : ไฟล์ของนามต้องออกด้วยแหล่งนี้ ตันถึงตรงกับที่แบ่งไว้
+    ยังไม่มีการ์ด / บันทึกก่อนมีช่องนี้ / หน้าแบบเดิมบันทึก = แบบเดิม (ตอนนั้นมีแต่แบบเดิม)"""
+    source = ((card_set.data or {}).get('source') if card_set else None) or ''
+    return source if source in EXPORT_DOC_SOURCE_OPTIONS else EXPORT_DOC_SOURCE_DEDUP
+
+
+def _exportDocumentPayerSavedScope(request, selected_month):
+    """เที่ยวทั้งเดือนด้วยแหล่งใบชั่งที่บันทึกไว้ คืน (rows, filters, month_list, แหล่ง)
+    ใช้กับทุกอย่างที่อ่านการแบ่งนามที่บันทึกไว้ (ไฟล์ของนาม / หน้าแบบเดิม) เดือนว่าง = เดือนตั้งต้น"""
+    rows, filters, month_list = _exportDocumentPayerScope(request, selected_month)
+    source = _exportDocumentPayerSavedSource(_exportDocumentPayerCardSetOf(filters['selected_month']))
+    if source != EXPORT_DOC_SOURCE_DEDUP:
+        rows, filters, month_list = _exportDocumentPayerScope(request, filters['selected_month'], source)
+    return rows, filters, month_list, source
 
 
 def _exportDocumentTeamCredits(selected_month):
@@ -17281,6 +17250,7 @@ def _exportDocumentPayerPlan(team_rows, targets, row_allocs, companies):
     target_by = {(a.company_id, a.stone_type_name): Decimal(a.tons) for a in targets if a.company_id in names}
     chosen = {}
     credit_tons = {}   # (บริษัท, เครดิต) -> ตัน : ปุ่มออกไฟล์แยกตามเครดิต
+    team_payers = {}   # ทีม -> นามที่รับแถวของทีมนี้ : ทีมที่อยู่หลายนามโดนหักค่าน้ำมันเต็มทุกไฟล์
     groups = []
     stone_totals = {}
     over_rows = 0
@@ -17302,6 +17272,8 @@ def _exportDocumentPayerPlan(team_rows, targets, row_allocs, companies):
         is_over = left <= -EXPORT_DOC_PAYER_TON
         over_rows += is_over
         for cid, tons in taken.items():
+            if tons >= EXPORT_DOC_PAYER_TON:
+                team_payers.setdefault(item['team'], set()).add(cid)
             chosen[(cid, item['stone'])] = chosen.get((cid, item['stone']), Decimal('0')) + tons
             credit_tons[(cid, item.get('credit'))] = credit_tons.get((cid, item.get('credit')), Decimal('0')) + tons
         # index = ลำดับช่องกรอกของแถว (row-<index> / mode-<index> / split-<บริษัท>-<index>)
@@ -17411,6 +17383,9 @@ def _exportDocumentPayerPlan(team_rows, targets, row_allocs, companies):
         'companies': company_rows,
         'all_payers': all_payers,
         'all_payers_param': EXPORT_DOC_PAYER_ALL,
+        # ไฟล์ของนามหักน้ำมันทั้งเดือนของทีม (ชีต oil) : ทีมที่อยู่หลายนามจะโดนหักซ้ำ ถ้าไม่แก้ในไฟล์
+        'multi_payer_teams': [{'team': team, 'names': [names[cid] for cid in sorted(ids, key=lambda i: names[i])]}
+                              for team, ids in sorted(team_payers.items()) if len(ids) > 1],
         'orphans': orphans,
         'over_rows': over_rows,
         'target_errors': target_errors,
@@ -17628,14 +17603,6 @@ def _exportDocumentPayerSavedSummary(plan, companies):
             'tons': total, 'left_routes': left_routes, 'left_tons': left_tons}
 
 
-def _exportDocumentPayerNotApproved(rows, filters):
-    """จำนวนช่องวัน × ต้นทางที่หน้าเหมืองยังไม่อนุมัติ : เตือนว่ากำลังแบ่งจากข้อมูลที่อาจยังเปลี่ยน"""
-    carry_rows = _exportDocumentRows(filters['carry_empty_qs'], filters['own_port_bws'],
-                                     filters['own_port_customers'])
-    return sum(1 for i in _exportDocumentDayApprovals(rows, carry_rows)
-               if i['status'] != EXPORT_DOC_APPROVAL_APPROVED)
-
-
 @login_required(login_url='login')
 def viewExportDocumentPayer(request):
     """หน้าแบ่งนามแบบเดิม (/exportDocument/payer/old/ · หน้าหลักคือแบบการ์ด viewExportDocumentPayerGroup)
@@ -17649,7 +17616,8 @@ def viewExportDocumentPayer(request):
         return _plainText('แท็บบริษัทที่เปิดอยู่ไม่ได้อยู่ในสิทธิ์ของผู้ใช้นี้', status=403)
 
     month_param = request.POST.get('month') or request.GET.get('month') or ''
-    rows, filters, month_list = _exportDocumentPayerScope(request, month_param)
+    # หน้าแบบเดิมไม่มีช่องเลือกแหล่ง : อ่านด้วยแหล่งที่บันทึกไว้ ยอดถึงตรงกับไฟล์ของนาม
+    rows, filters, month_list, source = _exportDocumentPayerSavedScope(request, month_param)
     selected_month = filters['selected_month']
     companies = _exportDocumentPayerCompanies()
     team_rows = _exportDocumentPayerTeamRows(rows) if rows is not None else []
@@ -17661,12 +17629,10 @@ def viewExportDocumentPayer(request):
         return redirect('%s?month=%s' % (reverse('viewExportDocumentPayerOld'), month_start.strftime('%Y-%m')))
 
     plan = None
-    not_approved = 0
     if rows is not None:
         targets, row_allocs = _exportDocumentPayerLoad(selected_month)
         _exportDocumentPayerOriginCompanies(team_rows)
         plan = _exportDocumentPayerPlan(team_rows, targets, row_allocs, companies)
-        not_approved = _exportDocumentPayerNotApproved(rows, filters)
 
     context = {
         'export_document_page': 'active',
@@ -17676,7 +17642,8 @@ def viewExportDocumentPayer(request):
         'tab_sees_all': filters['tab_sees_all'],
         'plan': plan,
         'split_mode': EXPORT_DOC_PAYER_SPLIT,
-        'not_approved': not_approved,
+        'source_note': _exportDocumentSourceNote(filters),
+        'payer_source_label': EXPORT_DOC_SOURCE_LABELS[source],
         'trip_count': len(rows) if rows is not None else 0,
     }
     return render(request, 'exportDocument/payerExportDocument.html', context)
@@ -17688,6 +17655,7 @@ def viewExportDocumentPayer(request):
 # นาม "ที่เหลือ" ได้ท้ายสุด · แถวที่คร่อมโควตาตัดแบ่ง 2 นาม
 # ต้นทางเดียวกันเพิ่มได้หลายการ์ด (เช่น แยกตามท่า) แต่ทีมหนึ่งอยู่ได้การ์ดเดียว · ทีมที่ไม่อยู่การ์ดไหน = ค้าง
 # ผลบันทึกลงตารางแบ่งนามชุดเดิม (เป้า + นามของแถวทีม) จึงออกไฟล์ทีละนาม / แยกเครดิต จากหน้าแบ่งนามเดิมได้ทันที
+EXPORT_DOC_PAYER_SOURCE_CELL = 'H3'   # ช่องว่างแถวหัวฟอร์มของชีตบันทึกรายเที่ยว (ถัดจากนามที่จ่าย F3)
 EXPORT_DOC_GROUP_LINES = 8   # บรรทัดนามสูงสุดต่อการ์ด (หน้าเว็บโชว์เท่าที่ใช้ + ปุ่มเพิ่ม/ลบ)
 EXPORT_DOC_GROUP_MAX_CARDS = 60
 EXPORT_DOC_GROUP_KIND_TONS = 'tons'
@@ -18495,8 +18463,9 @@ def _exportDocumentPayerGroupSave(request, month_start, team_rows, allocations):
                     company_id=payer, tons=pay, updated_by=request.user)
 
 
-def _exportDocumentPayerCardSetData(plan, basis):
-    """การ์ดในฟอร์ม -> data ที่เก็บใน ExportDocumentPayerCardSet (picks = ทีมนอกตัวกรองที่เลือกนามไว้แล้ว)"""
+def _exportDocumentPayerCardSetData(plan, basis, source=EXPORT_DOC_SOURCE_DEDUP):
+    """การ์ดในฟอร์ม -> data ที่เก็บใน ExportDocumentPayerCardSet (picks = ทีมนอกตัวกรองที่เลือกนามไว้แล้ว)
+    source = แหล่งใบชั่งตอนบันทึก : ไฟล์ของนาม / หน้าแบบเดิม อ่านเที่ยวด้วยแหล่งนี้ ตันถึงตรงกับที่แบ่งไว้"""
     cards = []
     for card in plan['cards']:
         data = card['data']
@@ -18504,7 +18473,7 @@ def _exportDocumentPayerCardSetData(plan, basis):
             data = dict(data, origin=data['picks'][0][0])
         if data['origin'] and not card.get('dup_of'):
             cards.append(data)
-    return {'basis': basis, 'cards': cards}
+    return {'basis': basis, 'source': source, 'cards': cards}
 
 
 def _exportDocumentPayerCardSetRebase(data, old_origins, origins):
@@ -18632,21 +18601,23 @@ def viewExportDocumentPayerGroup(request):
         return _plainText('แท็บบริษัทที่เปิดอยู่ไม่ได้อยู่ในสิทธิ์ของผู้ใช้นี้', status=403)
 
     data = request.POST if request.method == 'POST' else request.GET
-    rows, filters, month_list = _exportDocumentPayerScope(request, data.get('month') or '')
+    # แหล่งใบชั่ง : ไม่ได้เลือกมา (เปิดหน้าครั้งแรก / ลิงก์เก่า) = แหล่งที่บันทึกไว้ของเดือน ไม่เคยบันทึก = แบบเดิม
+    if data.get('source') in EXPORT_DOC_SOURCE_OPTIONS:
+        source = data['source']
+        rows, filters, month_list = _exportDocumentPayerScope(request, data.get('month') or '', source)
+    else:
+        rows, filters, month_list, source = _exportDocumentPayerSavedScope(request, data.get('month') or '')
     selected_month = filters['selected_month']
+    card_set = _exportDocumentPayerCardSetOf(selected_month)
+    saved_source = _exportDocumentPayerSavedSource(card_set)
     # เปิดหน้าเฉย ๆ (GET) : โหลดการ์ดที่บันทึกไว้ของเดือนนี้กลับมา
-    saved = None
-    if request.method != 'POST' and selected_month:
-        saved = ExportDocumentPayerCardSet.objects.filter(
-            month=_exportDocumentMonthStart(selected_month)).select_related('updated_by').first()
+    saved = card_set if request.method != 'POST' else None
     basis = data.get('basis') or EXPORT_DOC_GROUP_BASES[0][0]
     if basis not in EXPORT_DOC_GROUP_BASIS_FIELD:
         basis = EXPORT_DOC_GROUP_BASES[0][0]
     companies = _exportDocumentPayerCompanies()
     plan = export_plan = None
-    not_approved = 0
     if rows is not None:
-        not_approved = _exportDocumentPayerNotApproved(rows, filters)
         team_rows = _exportDocumentPayerTeamRows(rows)
         origins = _exportDocumentPayerOrigins(rows, team_rows, basis)
         if request.method == 'POST':
@@ -18654,7 +18625,15 @@ def viewExportDocumentPayerGroup(request):
         elif saved:
             saved_data = saved.data or {}
             saved_basis = saved_data.get('basis')
-            if saved_basis in EXPORT_DOC_GROUP_BASIS_FIELD and saved_basis != basis:
+            if saved_basis not in EXPORT_DOC_GROUP_BASIS_FIELD:
+                saved_basis = basis
+            if saved_source != source:
+                # เปิดดูด้วยแหล่งอื่น : ยอดทีมเปลี่ยน ปรับตันในการ์ดจากยอดตอนบันทึก (แหล่งเดิม) ไปยอดของแหล่งนี้
+                old_rows = _exportDocumentPayerScope(request, selected_month, saved_source)[0]
+                saved_data = _exportDocumentPayerCardSetRebase(
+                    saved_data, _exportDocumentPayerOrigins(old_rows, _exportDocumentPayerTeamRows(old_rows),
+                                                            saved_basis), origins)
+            elif saved_basis != basis:
                 saved_data = _exportDocumentPayerCardSetRebase(
                     saved_data, _exportDocumentPayerOrigins(rows, team_rows, saved_basis), origins)
             post = _exportDocumentPayerCardSetPost(saved_data, origins)
@@ -18672,14 +18651,21 @@ def viewExportDocumentPayerGroup(request):
                 with transaction.atomic():
                     _exportDocumentPayerGroupSave(request, month_start, team_rows, plan['allocations'])
                     ExportDocumentPayerCardSet.objects.update_or_create(
-                        month=month_start, defaults={'data': _exportDocumentPayerCardSetData(plan, basis),
+                        month=month_start, defaults={'data': _exportDocumentPayerCardSetData(plan, basis, source),
                                                      'updated_by': request.user})
+                saved_source = source
                 # ไม่ redirect : การ์ดที่กรอกไว้อยู่ในฟอร์ม ถ้าเปลี่ยนหน้าจะหายหมด
-                messages.success(request, 'บันทึกการแบ่งนามของเดือน %s แล้ว ออกไฟล์ได้ที่ ④ ด้านล่าง' % selected_month)
+                messages.success(request, 'บันทึกการแบ่งนามของเดือน %s (แหล่ง%s) แล้ว ออกไฟล์ได้ที่ ④ ด้านล่าง'
+                                 % (selected_month, EXPORT_DOC_SOURCE_LABELS[source]))
         # ④ ปุ่มออกไฟล์ : อ่านจากที่บันทึกไว้ใน db (ชุดเดียวกับหน้าแบ่งนามที่จ่าย) ไม่ใช่จากที่กรอกค้างในการ์ด
+        # ไฟล์ออกด้วยแหล่งที่บันทึกไว้ ตารางสรุปตรงนี้จึงต้องใช้แหล่งเดียวกัน ไม่ใช่แหล่งที่กำลังดูอยู่
+        export_team_rows = team_rows
+        if saved_source != source:
+            export_team_rows = _exportDocumentPayerTeamRows(
+                _exportDocumentPayerScope(request, selected_month, saved_source)[0])
         targets, row_allocs = _exportDocumentPayerLoad(selected_month)
-        _exportDocumentPayerOriginCompanies(team_rows)
-        export_plan = _exportDocumentPayerPlan(team_rows, targets, row_allocs, companies)
+        _exportDocumentPayerOriginCompanies(export_team_rows)
+        export_plan = _exportDocumentPayerPlan(export_team_rows, targets, row_allocs, companies)
         export_plan['summary'] = _exportDocumentPayerSavedSummary(export_plan, companies)
 
     context = {
@@ -18690,13 +18676,18 @@ def viewExportDocumentPayerGroup(request):
         'tab_sees_all': filters['tab_sees_all'],
         'plan': plan,
         'export_plan': export_plan,
-        'not_approved': not_approved,
         'companies': companies,
         'basis': basis,
         'bases': EXPORT_DOC_GROUP_BASES,
         'kinds': EXPORT_DOC_GROUP_KINDS,
         'line_range': range(EXPORT_DOC_GROUP_LINES),
         'saved_cards': saved,
+        # แหล่งใบชั่ง : ที่กำลังดู / ที่บันทึกไว้ (ไม่เคยบันทึกจากหน้าการ์ด = '' ไม่ต้องเตือนตอนบันทึก)
+        'source': source,
+        'sources': [(value, EXPORT_DOC_SOURCE_LABELS[value]) for value in EXPORT_DOC_SOURCE_OPTIONS],
+        'source_label': EXPORT_DOC_SOURCE_LABELS[source],
+        'saved_source': saved_source if card_set else '',
+        'saved_source_label': EXPORT_DOC_SOURCE_LABELS[saved_source],
     }
     return render(request, 'exportDocument/payerGroupExportDocument.html', context)
 
@@ -18717,7 +18708,8 @@ def exportExcelPayerDocument(request):
 
     _exportProgressSweep()
     _exportProgressSet(request, 2, 'กำลังอ่านการแบ่งนาม')
-    rows, filters, _months = _exportDocumentPayerScope(request, request.GET.get('month') or '')
+    # แหล่งใบชั่ง = แหล่งที่ใช้ตอนบันทึกการแบ่งนาม (แถวทีม + ตันที่แบ่งไว้คิดจากเที่ยวชุดนั้น)
+    rows, filters, _months, source = _exportDocumentPayerSavedScope(request, request.GET.get('month') or '')
     if rows is None:
         return _plainText('ต้องออกไฟล์ของนามจากแท็บร้อยเกาะ / ทั้งหมด (แท็บที่เห็นเที่ยวทุกต้นทาง)')
     selected_month = filters['selected_month']
@@ -18787,18 +18779,22 @@ def exportExcelPayerDocument(request):
                                                  fuel_lines, fuel_stats, selected_month)
     # หัวเอกสารทุกชีต (ปะหน้า / สรุปจ่าย) ดึงชื่อนามจากช่องนี้
     workbook['บันทึกรายเที่ยว']['F3'] = payer_name
-    # ยังไม่หัก oil ตามนาม : เขียน 0 ทับสูตรหัก oil ของสรุปจ่ายรถร่วม ชีต oil ยังติดไว้ให้ดู
-    pay_sheet = workbook['สรุปจ่ายรถร่วม']
-    for row in range(EXPORT_DOC_PAY_FIRST_ROW, EXPORT_DOC_PAY_LAST_ROW + 1):
-        pay_sheet.cell(row=row, column=EXPORT_DOC_PAY_OIL_COL).value = 0
+    # แหล่งใบชั่งเขียนไว้หัวชีต (แบบเดิมไม่เขียน ไฟล์หน้าตาเหมือนเดิม) เปิดไฟล์ทีหลังจะได้รู้ว่าเที่ยวมาจากแหล่งไหน
+    source_note = _exportDocumentSourceNote(filters)
+    if source_note:
+        workbook['บันทึกรายเที่ยว'][EXPORT_DOC_PAYER_SOURCE_CELL] = 'แหล่งใบชั่ง: %s' % source_note
+    # หักค่าน้ำมัน : ปล่อยสูตรของ template ไว้ สรุปจ่ายรถร่วม!AJ = SUMIF(oil!B, ชื่อทีม, oil!AE "รวมทั้งสิ้น")
+    # แล้วไปขึ้นที่คอลัมน์ "หักค่าใช้จ่าย" · ชีต oil มีเฉพาะทีมที่มีเที่ยวในไฟล์นี้ ยอดของทีม = น้ำมันทั้งเดือน
+    # ทีมที่แบ่งให้หลายนามจึงโดนหักเต็มในทุกไฟล์ที่มีทีมนั้น หน้าเว็บเตือนไว้ (plan['multi_payer_teams'])
 
     _exportProgressSet(request, 77, 'กำลังบันทึกไฟล์')
     content = xlsx_template.save_with_template_extensions(workbook, xlsx_template.TRIP_REPORT_TEMPLATE)
     _exportProgressSet(request, 100, 'ไฟล์พร้อมแล้ว กำลังส่งให้เบราว์เซอร์', done=True)
     response = HttpResponse(
         content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    filename = 'trip_report_%s_%s_นาม%s%s.xlsx' % (active, selected_month, payer_name,
-                                                  credit_part.replace(' ', ''))
+    filename = 'trip_report_%s_%s_นาม%s%s%s.xlsx' % (active, selected_month, payer_name,
+                                                    credit_part.replace(' ', ''),
+                                                    _exportDocumentSourceFilePart(filters))
     response['Content-Disposition'] = 'attachment; filename*=UTF-8\'\'%s' % quote(filename)
     return _exportDocumentMarkDownloadDone(request, response)
 

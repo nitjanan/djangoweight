@@ -7,10 +7,27 @@
       ไฟล์ของนาม = เที่ยวของแถวทีมที่นามนั้นรับ น้ำหนักจริงทุกเที่ยว ·
       แถวที่แบ่งหลายนาม ชีตสรุปคิดตามตันที่กรอก (ค่าขนส่ง = อัตรา × ตันที่รับ) ·
       ส่วนที่ค้าง stock ไม่อยู่ในไฟล์ของนามไหน ·
-      ชีต oil ติดไว้ให้ดู แต่สรุปจ่ายรถร่วมของไฟล์นาม<strong>ยังไม่หักค่าน้ำมัน</strong> (หักเองตอนจ่าย)
+      สรุปจ่ายรถร่วม ช่อง <strong>หักค่าใช้จ่าย</strong> = ยอดรวมของทีมในชีต oil (น้ำมันทั้งเดือนของทีม)
     </p>
   </div>
   <div class="card-body">
+    {% if plan.multi_payer_teams %}
+    {# ชีต oil เป็นยอดทั้งเดือนของทีม ไม่ได้แบ่งตามนาม : ทีมที่อยู่หลายนามจะโดนหักเต็มในทุกไฟล์ #}
+    <div class="alert alert-light-warning py-2 mb-2 small payer-oil-multi">
+      <i class="fa-solid fa-gas-pump" aria-hidden="true"></i>
+      ทีมที่แบ่งให้หลายนาม จะโดน<strong>หักค่าน้ำมันเต็มก้อนในไฟล์ของทุกนาม</strong>
+      ให้หักไว้ไฟล์เดียว แล้วลบยอดในชีต oil ของไฟล์อื่นออก :
+      {% for t in plan.multi_payer_teams %}<span class="text-nowrap">{{ t.team }} ({{ t.names|join:", " }})</span>{% if not forloop.last %}, {% endif %}{% endfor %}
+    </div>
+    {% endif %}
+    {% if payer_source_label %}
+    {# แหล่งใบชั่งของไฟล์ = แหล่งที่ใช้ตอนบันทึกการแบ่งนาม ไม่ใช่แหล่งที่กำลังเลือกดูบนจอ (ดู _exportDocumentPayerSavedScope) #}
+    <div class="alert alert-light-primary py-2 mb-2 small payer-file-source">
+      <i class="fa-solid fa-scale-balanced" aria-hidden="true"></i>
+      ไฟล์ทุกปุ่มด้านล่างออกตามแหล่งใบชั่ง <strong>{{ payer_source_label }}</strong> (แหล่งที่บันทึกการแบ่งนามไว้)
+      · เปลี่ยนแหล่งบนจอแล้วต้องกดบันทึกก่อน ตันและปุ่มตรงนี้ถึงจะเปลี่ยน
+    </div>
+    {% endif %}
     {% if not plan.can_export %}
     <div class="alert alert-light-danger color-danger mb-2">
       {% if plan.over_rows %}มีแถวทีมที่แบ่งตันเกินยอดของแถว {{ plan.over_rows }} แถว (สีแดง) · {% endif %}

@@ -94,10 +94,9 @@
     </div>
     {% elif plan %}
 
-    {% if not_approved %}
-    <div class="alert alert-light-warning">
-      หน้าเหมืองยังไม่อนุมัติ <strong>{{ not_approved }}</strong> ช่อง (วัน × ต้นทาง) ของเดือนนี้ ยอดตันอาจยังเปลี่ยนได้
-      (<a href="{% url 'viewExportDocumentApproval' %}?month={{ selected_month }}">ดูหน้าตรวจและอนุมัติ</a>)
+    {% if source_note %}
+    <div class="alert alert-light-primary py-2">
+      ใช้เที่ยวจากแหล่งใบชั่ง <strong>{{ source_note }}</strong> ตามที่บันทึกไว้ในหน้าแบ่งนามแบบการ์ด (เปลี่ยนแหล่งได้ที่หน้าแบบการ์ด)
     </div>
     {% endif %}
 
@@ -319,7 +318,7 @@
       </div>
     </form>
 
-    {% include "exportDocument/_payerExportButtons.html" %}
+    {% include "exportDocument/_payerExportButtons.html" with payer_source_label=payer_source_label %}
     {% endif %}
   </section>
 </div>

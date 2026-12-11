@@ -7,10 +7,11 @@
   - ปกติเลือกนามให้ทั้งแถว · แถวเดียวแบ่งให้หลายนามได้โดยกรอกตัน · ไม่ได้เลือก = ค้าง stock
   - ห้ามเกินตันของแถว / เกินเป้า / เลือกหินที่ไม่มีเป้า · นามที่ยังไม่ครบเป้าออกไฟล์ไม่ได้
   - ไฟล์ของนาม : เที่ยวของแถวที่รับ น้ำหนักจริง · แถวที่แบ่ง เขียนสัดส่วนลง AD ให้ชีตสรุปคูณเอง
-    หัวเอกสารเป็นชื่อนาม · ชีต oil ติดไว้ แต่สรุปจ่ายรถร่วมยังไม่หัก oil
+    หัวเอกสารเป็นชื่อนาม · สรุปจ่ายรถร่วมหักค่าน้ำมันทั้งเดือนของทีมจากชีต oil (สูตรของ template)
 """
 import io
 import json
+from unittest import mock
 from datetime import date
 from decimal import Decimal
 from urllib.parse import quote
@@ -365,8 +366,20 @@ class PayerAllocationTests(TestCase):
         self.assertFalse([c.coordinate for row in calc.iter_rows(min_col=views.EXPORT_DOC_FUEL_TABLE_FIRST_COL + 5)
                           for c in row if c.value is not None])   # ไม่มีอะไรต่อท้ายตารางน้ำมัน X
         self.assertIn('oil', wb.sheetnames)
-        self.assertEqual(pay.cell(row=views.EXPORT_DOC_PAY_FIRST_ROW, column=views.EXPORT_DOC_PAY_OIL_COL).value, 0)
-        self.assertEqual(pay.cell(row=views.EXPORT_DOC_PAY_LAST_ROW, column=views.EXPORT_DOC_PAY_OIL_COL).value, 0)
+        # หักค่าน้ำมัน : สูตรของ template ยังอยู่ ช่อง "หักค่าใช้จ่าย" ดึงยอดรวมของทีมจากชีต oil
+        for row in (views.EXPORT_DOC_PAY_FIRST_ROW, views.EXPORT_DOC_PAY_LAST_ROW):
+            self.assertEqual(pay.cell(row=row, column=views.EXPORT_DOC_PAY_OIL_COL).value,
+                             '=IF($AD{r}<>"T",0,ROUND(SUMIF(oil!$B$4:$B$63,$AF{r},oil!$AE$4:$AE$63),2))'
+                             .format(r=row))
+
+    def test_team_in_many_payers_warns_double_oil(self):
+        """ชีต oil = น้ำมันทั้งเดือนของทีม : ทีมที่แบ่งให้หลายนามโดนหักเต็มทุกไฟล์ หน้าเว็บต้องเตือน"""
+        self.assertEqual(self.plan()['multi_payer_teams'], [])
+        self.allocate()     # ทีม A : ศิลาชัย + ครีเอทีฟ
+        page = self.page()
+        self.assertEqual(page.context['plan']['multi_payer_teams'],
+                         [{'team': 'ทีม A', 'names': ['ครีเอทีฟ', 'ศิลาชัย']}])
+        self.assertContains(page, 'payer-oil-multi')
 
     def test_other_payer_gets_its_split_only(self):
         self.allocate()
@@ -513,16 +526,47 @@ class PayerAllocationTests(TestCase):
         self.assertEqual(ws.cell(row=9, column=6).value,
                          "=SUMIFS('บันทึกรายเที่ยว'!$AF$6:$AF$10005,%s)" % cond)
         self.assertNotIn('"สรุปเหมือง"', wb['บันทึกรายเที่ยว']['A4'].value)
+        # หัวน้ำหนักมี (ตัน) แบบใบสรุปหน้าเหมือง · ยังไม่บันทึกลำดับที่ออก = เว้นจุดไว้เขียนเอง
+        self.assertEqual([ws.cell(row=7, column=c).value for c in range(3, 7)],
+                         ['นน.ต้นทาง (ตัน)', 'นน.ปลายทาง (ตัน)', 'นน.ส่วนต่าง (ตัน)', 'นน.จ่ายค่าบรรทุก (ตัน)'])
+        self.assertTrue(ws['A1'].value.startswith('ที่ ....'))
+
+    def test_mine_summary_sheet_uses_saved_cover_numbers(self):
+        """ลำดับที่ออกที่หน้าเหมืองบันทึกไว้ (ขั้น ④) ขึ้นในชีตสรุปหน้าเหมืองของไฟล์บัญชีด้วย
+        บรรทัด ที่ = เลขทุกเส้นในไฟล์ · แถวชื่อเส้นทางต่อท้าย (ที่ xx) ของเส้นนั้น"""
+        from weightapp.models import ExportDocumentCoverNumber
+        ExportDocumentCoverNumber.objects.create(
+            month=date(2026, 8, 1), origin='ศิลาชัยสุราษฎร์', destination='ท่าเรือบริษัทอื่น',
+            doc_no='ศช 15/2569', doc_date=date(2026, 9, 3))
+        self.allocate()
+        ws = openpyxl.load_workbook(io.BytesIO(self.download(self.mine).content))['สรุปหน้าเหมือง']
+        self.assertEqual(ws['A1'].value, 'ที่ ศช 15/2569')
+        self.assertEqual(ws['D2'].value, 'วันที่ 3 กันยายน 2569')
+        self.assertEqual(ws['A8'].value, 'ศิลาชัยสุราษฎร์-ท่าเรือบริษัทอื่น (ที่ ศช 15/2569)')
+
+    def test_cover_numbers_join_routes_and_skip_mixed_dates(self):
+        """หลายเส้นทางในไฟล์เดียว : ที่ = ต่อกันด้วย "," (เส้นที่ยังไม่บันทึกข้ามไป) · วันที่ต่างกัน = เว้นจุด"""
+        saved = {('ก', 'X'): mock.Mock(doc_no='1/69', doc_date=date(2026, 9, 1)),
+                 ('ก', 'Y'): mock.Mock(doc_no='2/69', doc_date=date(2026, 9, 2)),
+                 ('ข', 'X'): mock.Mock(doc_no='', doc_date=None)}
+        no_line, date_line, per_route = views._exportDocumentMineCoverNumbers(
+            [('ก', 'X'), ('ก', 'Y'), ('ข', 'X'), ('ค', 'X')], saved)
+        self.assertEqual(no_line, 'ที่ 1/69, 2/69')
+        self.assertTrue(date_line.startswith('วันที่ ....'))
+        self.assertEqual(per_route, {('ก', 'X'): 'ที่ 1/69', ('ก', 'Y'): 'ที่ 2/69'})
 
     # ---------- หน้าหลัก : แบ่งนามแบบการ์ด ----------
 
     ORIGIN = 'ศิลาชัยสุราษฎร์'
 
-    def card_post(self, cards, action='preview', basis='origin'):
+    def card_post(self, cards, action='preview', basis='origin', source=None):
         """cards = [{'origin', 'teams': {(ปลายทาง, หิน)}, 'lines': [(บริษัท, kind, ตัน)]}]
-        ติ๊กทีมตามชื่อเส้น (ข้อมูลทดสอบมีทีมเดียวต่อเส้น) · prev = origin ให้ระบบเก็บค่าที่ติ๊กไว้"""
-        index = self.team_index(basis)
+        ติ๊กทีมตามชื่อเส้น (ข้อมูลทดสอบมีทีมเดียวต่อเส้น) · prev = origin ให้ระบบเก็บค่าที่ติ๊กไว้
+        source = แหล่งใบชั่ง (ไม่ส่ง = แหล่งที่บันทึกไว้ / แบบเดิม)"""
+        index = self.team_index(basis, source)
         data = {'month': '2026-08', 'basis': basis, 'cards': len(cards), 'action': action}
+        if source:
+            data['source'] = source
         for n, card in enumerate(cards):
             data['card-%d-origin' % n] = card['origin']
             data['card-%d-prev' % n] = card['origin']
@@ -541,10 +585,12 @@ class PayerAllocationTests(TestCase):
                     data['stons-%d-%d' % (n, i)] = json.dumps(line[4], ensure_ascii=False)
         return self.client.post('/exportDocument/payer/', data, follow=True)
 
-    def team_index(self, basis='origin'):
+    def team_index(self, basis='origin', source=None):
         """{(ปลายทาง, หิน): index ของทีม} จากการ์ดที่เพิ่งเลือกต้นทาง"""
-        response = self.client.post('/exportDocument/payer/', {
-            'month': '2026-08', 'basis': basis, 'cards': 1, 'card-0-origin': self.ORIGIN, 'action': 'refresh'})
+        data = {'month': '2026-08', 'basis': basis, 'cards': 1, 'card-0-origin': self.ORIGIN, 'action': 'refresh'}
+        if source:
+            data['source'] = source
+        response = self.client.post('/exportDocument/payer/', data)
         card = response.context['plan']['cards'][0]
         return {(r['destination'], p['stone']): t['index']
                 for r in card['routes'] for p in r['products'] for t in p['teams']}
@@ -999,3 +1045,75 @@ class PayerAllocationTests(TestCase):
                          [(self.ORIGIN, OWN_PORT, '', [self.mine.id]),
                           (self.ORIGIN, OTHER_PORT, STONE_2, [self.creative.id])])
         self.assertEqual(reopened['allocations'], saved['allocations'])
+
+    # ---------- แหล่งใบชั่ง ----------
+    # ข้อมูลทดสอบ : เที่ยว 10 เป็นใบท่าเรือ (P1V) ของเหมืองที่มีตาชั่ง (W1A) จึงหายไปในแหล่ง "เหมืองต้นทาง"
+    # (ไม่มีใบเหมืองคู่ของมันในข้อมูลชุดนี้) ส่วนเที่ยว 30, 31 ไปท่าเรือบริษัทอื่น อยู่ทุกแหล่ง
+
+    def card_routes(self, response):
+        return {(r['destination'], p['stone']) for c in response.context['plan']['cards']
+                for r in c['routes'] for p in r['products']}
+
+    def test_card_source_default_is_old_rule_and_is_saved(self):
+        from weightapp.models import ExportDocumentPayerCardSet
+        page = self.client.get('/exportDocument/payer/', {'month': '2026-08'})
+        self.assertEqual((page.context['source'], page.context['saved_source']), (views.EXPORT_DOC_SOURCE_DEDUP, ''))
+        self.assertContains(page, '<option value="dedup" selected>1. เที่ยวตัดใบซ้ำ</option>', html=False)
+        self.assertNotContains(page, 'source-changed')
+        self.card_post([{'origin': self.ORIGIN, 'lines': [(self.mine, 'rest', '')]}], action='save')
+        self.assertEqual(ExportDocumentPayerCardSet.objects.get().data['source'], views.EXPORT_DOC_SOURCE_DEDUP)
+
+    def test_card_mine_source_changes_the_trips(self):
+        """แหล่งเหมืองต้นทาง : ใบท่าเรือของเหมืองที่มีตาชั่งถูกตัด เส้นท่าเรือเรา (เที่ยว 10) หายจากการ์ด"""
+        refresh = {'month': '2026-08', 'cards': 1, 'card-0-origin': self.ORIGIN, 'action': 'refresh'}
+        dedup = self.client.post('/exportDocument/payer/', refresh)
+        mine = self.client.post('/exportDocument/payer/', dict(refresh, source=views.EXPORT_DOC_SOURCE_MINE))
+        self.assertIn((OWN_PORT, STONE_2), self.card_routes(dedup))
+        self.assertEqual(self.card_routes(mine), {(OTHER_PORT, STONE_2), (OTHER_PORT, STONE_6)})
+        self.assertContains(mine, '<input type="hidden" name="source" value="mine">', html=False)
+
+    def test_card_save_with_source_then_files_and_old_page_follow_it(self):
+        """บันทึกด้วยแหล่งเหมืองต้นทาง : เปิดหน้าใหม่ได้แหล่งเดิม ไฟล์ของนาม / หน้าแบบเดิม ใช้แหล่งนี้ และบอกแหล่งไว้"""
+        from weightapp.models import ExportDocumentPayerCardSet
+        mine_source = views.EXPORT_DOC_SOURCE_MINE
+        saved = self.card_post([{'origin': self.ORIGIN, 'lines': [(self.mine, 'rest', '')]}],
+                               action='save', source=mine_source)
+        self.assertEqual(saved.context['plan']['errors'], [])
+        self.assertEqual(ExportDocumentPayerCardSet.objects.get().data['source'], mine_source)
+        self.assertEqual({a.destination for a in ExportDocumentPayerRowAllocation.objects.all()}, {OTHER_PORT})
+
+        reopened = self.client.get('/exportDocument/payer/', {'month': '2026-08'})
+        self.assertEqual((reopened.context['source'], reopened.context['saved_source']), (mine_source, mine_source))
+        self.assertContains(reopened, '(แหล่งเหมืองต้นทาง)')
+        self.assertContains(reopened, 'ไฟล์ทุกปุ่มด้านล่างออกตามแหล่งใบชั่ง <strong>เหมืองต้นทาง</strong>')
+
+        response = self.download(self.mine)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(quote('แหล่งเหมืองต้นทาง'), response['Content-Disposition'])
+        wb = openpyxl.load_workbook(io.BytesIO(response.content))
+        self.assertEqual(wb['บันทึกรายเที่ยว'][views.EXPORT_DOC_PAYER_SOURCE_CELL].value, 'แหล่งใบชั่ง: เหมืองต้นทาง')
+        self.assertEqual(set(self.trip_cells(wb)), {'30', '31'})
+
+        old = self.page()
+        self.assertEqual(old.context['trip_count'], 2)
+        self.assertContains(old, 'เหมืองต้นทาง</strong> ตามที่บันทึกไว้')
+        self.assertContains(old, 'ไฟล์ทุกปุ่มด้านล่างออกตามแหล่งใบชั่ง <strong>เหมืองต้นทาง</strong>')
+
+    def test_card_viewing_another_source_warns_and_files_keep_saved_source(self):
+        """บันทึกด้วยแบบเดิม แล้วเปิดดูแหล่งอื่น : เตือน · การ์ดหลุดทีมที่ไม่มีในแหล่งนั้น · ไฟล์ยังออกตามที่บันทึก"""
+        self.card_post([{'origin': self.ORIGIN, 'lines': [(self.mine, 'rest', '')]}], action='save')
+        view = self.client.get('/exportDocument/payer/', {'month': '2026-08', 'source': views.EXPORT_DOC_SOURCE_MINE})
+        self.assertEqual(view.context['plan']['errors'], [])
+        self.assertContains(view, 'source-changed')
+        self.assertContains(view, 'เดิมบันทึกไว้ด้วยแหล่ง เที่ยวตัดใบซ้ำ')
+        # กล่องปุ่มไฟล์บอกแหล่งที่บันทึก ไม่ใช่แหล่งที่กำลังดู
+        self.assertContains(view, 'ไฟล์ทุกปุ่มด้านล่างออกตามแหล่งใบชั่ง <strong>เที่ยวตัดใบซ้ำ</strong>')
+        self.assertNotIn((OWN_PORT, STONE_2), self.card_routes(view))
+        # สรุปที่บันทึก / ไฟล์ = แบบเดิม : เส้นท่าเรือเรายังอยู่
+        summary = view.context['export_plan']['summary']
+        self.assertIn(OWN_PORT, [r['destination'] for o in summary['origins'] for r in o['routes']])
+        response = self.download(self.mine)
+        self.assertNotIn(quote('แหล่ง'), response['Content-Disposition'])
+        wb = openpyxl.load_workbook(io.BytesIO(response.content))
+        self.assertIsNone(wb['บันทึกรายเที่ยว'][views.EXPORT_DOC_PAYER_SOURCE_CELL].value)
+        self.assertIn('10', self.trip_cells(wb))

@@ -214,6 +214,82 @@ class ExportDocumentSourceTests(TestCase):
         self.assertIsNone(wb[views.MINE_SUMMARY_INDEX_SHEET]['A3'].value)
 
 
+    # ---------- ท่าเรือที่ติ๊ก "ยึดใบเหมือง" (ตาราง map) ----------
+    # senior 12/2569 : ข้อมูลปลายทางของท่าเรือกระบี่เชื่อไม่ได้ ให้เที่ยวที่ไปกระบี่นับใบเหมืองแทน
+    # ติ๊กไว้ = ใช้ใบเหมือง, เอาติ๊กออก = กลับเป็นแบบเดิม มีผลเฉพาะแบบเที่ยวตัดใบซ้ำ
+
+    def tickKrabi(self, on=True):
+        row = self.map_rows['06-V-018']
+        row.use_mine_ticket = on
+        row.save()
+        cache.clear()
+
+    def test_ticked_port_counts_mine_tickets_instead(self):
+        """กระบี่ : ใบท่าเรือ (2) ถูกตัด ใบเหมืองหลังวันเปิดใช้ (23) กลับมา ส่วนสุราษฎร์ยังเหมือนเดิม (10 อยู่ 20 ถูกตัด)"""
+        self.tickKrabi()
+        self.assertEqual(self.baseIds(), {1, 10, 21, 22, 23, 30})
+
+    def test_untick_goes_back_to_the_old_rule(self):
+        self.tickKrabi()
+        self.tickKrabi(on=False)
+        self.assertEqual(self.baseIds(), {1, 2, 10, 21, 22, 30})
+
+    def test_tick_works_with_alias_code_of_the_port(self):
+        """เหมืองใส่รหัสลูกค้าสำรองของกระบี่ : ก็ยังเป็นเที่ยวไปกระบี่ ใบเหมืองต้องถูกนับ"""
+        BaseCustomer.objects.create(customer_id='77-V-018', customer_name='กระบี่ (รหัสสำรอง)')
+        BaseCompanyMapCustomerAlias.objects.create(base_customer_id='77-V-018',
+                                                   map_row=self.map_rows['06-V-018'])
+        self.trip(42, date(2026, 8, 21), 'W1A', '77-V-018', '43.000', None)
+        cache.clear()
+        self.assertNotIn(42, self.baseIds())
+        self.tickKrabi()
+        self.assertIn(42, self.baseIds())
+
+    def test_ticked_port_keeps_ticket_of_origin_without_scale(self):
+        """ต้นทางที่ไม่มีตาชั่งในระบบ มีแต่ใบท่าเรือ : ตัดทิ้งแล้วเที่ยวจะหายไปเลย"""
+        outside = BaseCompany.objects.create(name='เหมืองบริษัทอื่น', code='OUT', biz_id=1)
+        BaseCustomer.objects.create(customer_id='06-V-500', customer_name='เหมืองบริษัทอื่น')
+        BaseCompanyMapBaseCustomer.objects.create(name='เหมืองบริษัทอื่น', base_customer_id='06-V-500',
+                                                  base_company=outside)
+        self.trip(43, date(2026, 8, 11), 'K1V', '06-V-500', '40.000', '40.100')
+        self.tickKrabi()
+        self.assertIn(43, self.baseIds())
+
+    def test_tick_does_not_change_mine_or_port_source(self):
+        self.tickKrabi()
+        self.assertEqual(self.baseIds(source=MINE), {20, 21, 22, 23, 30})
+        self.assertEqual(self.baseIds(source=PORT), {1, 2, 10, 30})
+
+    def test_tick_on_a_mine_row_does_nothing(self):
+        """ธงมีผลเฉพาะแถวท่าเรือของเรา ติ๊กที่แถวเหมืองโดยไม่ตั้งใจต้องไม่ทำให้อะไรเปลี่ยน"""
+        row = self.map_rows['06-V-011']
+        row.use_mine_ticket = True
+        row.save()
+        cache.clear()
+        self.assertEqual(self.baseIds(), {1, 2, 10, 21, 22, 30})
+
+    def test_ticked_mine_ticket_is_weighed_at_mine(self):
+        """ใบเหมืองไปกระบี่ : น้ำหนักต้นทางมาจากตาชั่งเหมือง นน.ปลายทางว่างไว้ให้หน้าเหมืองกรอก"""
+        self.tickKrabi()
+        qs, filters, _ = self.querySet(month='2026-08')
+        rows = {r['weight_id']: r for r in views._exportDocumentRows(
+            qs, filters['own_port_bws'], filters['own_port_customers'])}
+        self.assertEqual(rows[23]['case'], views.EXPORT_DOC_CASE_OWN_PORT)
+        self.assertEqual(rows[23]['weighed_at'], views.EXPORT_DOC_WEIGHED_AT_MINE)
+        self.assertEqual(rows[23]['origin_weight'], Decimal('43.500'))
+        self.assertIsNone(rows[23]['dest_weight'])
+
+    def test_month_list_follows_the_tick_without_waiting_for_cache(self):
+        """ก.ค. 2026 มีแต่ใบท่าเรือกระบี่ (2) : ติ๊กแล้วเดือนนี้ต้องหายจาก dropdown ทันที ไม่ค้าง cache 10 นาที"""
+        _, _, months = self.querySet()
+        self.assertIn('2026-07', months)
+        row = self.map_rows['06-V-018']
+        row.use_mine_ticket = True
+        row.save()
+        _, _, months = self.querySet()
+        self.assertNotIn('2026-07', months)
+
+
 class DayApprovalRemovedTests(SimpleTestCase):
     """เอาฟีเจอร์ "ตรวจและอนุมัติเที่ยวรายวัน" ออกแล้ว (ผู้ใช้สั่ง 11 ธ.ค. 2569) : พอเลือกแหล่งใบชั่งได้
     หน้าอนุมัตินับจากแบบ 1 อย่างเดียว ชุดเที่ยวไม่ตรงกับที่หน้าเหมือง / หน้าแบ่งนามดู จึงตัดทิ้งทั้งหน้า

@@ -86,6 +86,7 @@
                 <th>รหัสสำรอง</th>
                 <th class="text-center">ปลายทาง<br>ส่งออก</th>
                 <th class="text-center">ปลายทาง<br>ในประเทศ</th>
+                <th class="text-center">ยึด<br>ใบเหมือง</th>
                 <th class="text-end">ใบราคา<br>ที่ใช้อยู่</th>
                 <th></th>
               </tr>
@@ -111,6 +112,8 @@
                 </td>
                 <td class="text-center">{% if row.is_export_destination %}<i class="fa-solid fa-check text-success"></i>{% endif %}</td>
                 <td class="text-center">{% if row.is_domestic_destination %}<i class="fa-solid fa-check text-success"></i>{% endif %}</td>
+                {# ท่าเรือที่ติ๊กไว้ : เที่ยวที่ไปท่าเรือนี้นับใบเหมือง ไม่ใช้ใบชั่งของท่าเรือ (ดู use_mine_ticket) #}
+                <td class="text-center">{% if row.use_mine_ticket %}<span class="badge bg-warning text-dark">ใบเหมือง</span>{% endif %}</td>
                 <td class="text-end">{% if row.rate_count %}{{ row.rate_count }} ใบ{% else %}<span class="text-muted">-</span>{% endif %}</td>
                 <td class="text-nowrap">
                   <a href="{% url 'editCompanyMap' row.id %}" class="btn btn-secondary btn-sm">
@@ -125,7 +128,7 @@
               </tr>
               {% empty %}
               <tr>
-                <td colspan="9" class="text-center">
+                <td colspan="10" class="text-center">
                   <div class="alert alert-light-warning color-warning mb-0">
                     <i class="bi bi-exclamation-triangle"></i> ไม่พบข้อมูล
                   </div>

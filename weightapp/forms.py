@@ -1177,8 +1177,13 @@ class CompanyMapForm(forms.ModelForm):
     class Meta:
         model = BaseCompanyMapBaseCustomer
         fields = ('name', 'base_company', 'base_customer', 'oi_soc_code',
-                  'is_export_destination', 'is_domestic_destination')
+                  'is_export_destination', 'is_domestic_destination', 'use_mine_ticket')
         labels = {'name': 'ชื่อ'}
+        help_texts = {
+            'use_mine_ticket': 'ใช้กับแถวท่าเรือของเราเท่านั้น ติ๊กแล้วเที่ยวที่ไปท่าเรือนี้นับจากใบเหมืองต้นทาง '
+                               'ไม่ใช้ใบชั่งของท่าเรือ (นน.ปลายทางต้องกรอกเองในไฟล์กรอก) '
+                               'เอาติ๊กออก = กลับไปนับใบท่าเรือแบบเดิม มีผลทุกเดือนทันที',
+        }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

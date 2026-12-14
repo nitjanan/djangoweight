@@ -13774,8 +13774,35 @@ def _exportDocumentMineCustomersWithScale(other_bws):
     return customers
 
 
+def _exportDocumentMineTicketPorts():
+    """ท่าเรือเราที่ติ๊ก "ยึดใบเหมือง" ไว้ในตาราง map คืน {รหัสลูกค้าของท่าเรือ (รวมรหัสสำรอง): [ตาชั่งของท่าเรือนั้น]}
+
+    ไม่ cache : ติ๊ก / เอาติ๊กออกในหน้าจัดการต้นทาง / ปลายทางแล้วต้องมีผลทันที (แถวท่าเรือมีไม่กี่แถว query เบา)
+    """
+    rows = list(BaseCompanyMapBaseCustomer.objects
+                .filter(use_mine_ticket=True, base_company__biz_id=EXPORT_DOC_OWN_PORT_BIZ_ID)
+                .values_list('id', 'base_customer_id', 'base_company_id'))
+    if not rows:
+        return {}
+    station_ids = {}
+    for station_id, company_id in (BaseWeightStation.objects
+                                   .filter(company_id__in={company_id for _, _, company_id in rows})
+                                   .values_list('id', 'company_id')):
+        station_ids.setdefault(company_id, []).append(station_id)
+    result = {}
+    company_by_row = {row_id: company_id for row_id, _, company_id in rows}
+    for row_id, customer_id, company_id in rows:
+        if customer_id:
+            result[customer_id] = sorted(station_ids.get(company_id, []))
+    for customer_id, row_id in _baseCompanyMapCustomerAliases().items():
+        if row_id in company_by_row:
+            result.setdefault(customer_id, sorted(station_ids.get(company_by_row[row_id], [])))
+    return result
+
+
 def _exportDocumentDuplicateTicketsQ(own_port_bws, own_port_customers,
-                                     source=EXPORT_DOC_SOURCE_DEDUP, mine_customers_with_scale=()):
+                                     source=EXPORT_DOC_SOURCE_DEDUP, mine_customers_with_scale=(),
+                                     mine_ticket_ports=None):
     """เงื่อนไขของใบที่ต้องตัดออกจากหน้านี้ คืน None ถ้าไม่มีอะไรต้องตัด
 
     ทุกแหล่ง : ใบท่าเรือที่ customer เป็นท่าเรือเราด้วย = ท่าเรือ -> ท่าเรือ
@@ -13789,6 +13816,10 @@ def _exportDocumentDuplicateTicketsQ(own_port_bws, own_port_customers,
       (mine_customers_with_scale ดู _exportDocumentMineCustomersWithScale) ใช้ตอนท่าเรือออกใบไม่สำเร็จ
       ใบเลยไม่เข้าระบบ หรือตาชั่งท่าเรือเชื่อไม่ได้
     - แค่ท่าเรือ (port) : ตัดใบเหมืองที่ไปท่าเรือเราทุกใบ ไม่ดูวันเปิดใช้ เที่ยวที่ท่าเรือไม่มีใบจะไม่ขึ้นเลย
+
+    mine_ticket_ports (ดู _exportDocumentMineTicketPorts) ใช้กับเที่ยวตัดใบซ้ำเท่านั้น :
+    ท่าเรือที่ติ๊ก "ยึดใบเหมือง" ทำตัวแบบเหมืองต้นทางเฉพาะท่าเรือนั้น คือไม่ตัดใบเหมืองที่ไปท่าเรือนั้น
+    แต่ตัดใบของตาชั่งท่าเรือนั้นที่ต้นทางเป็นเหมืองที่มีตาชั่งในระบบ ท่าเรืออื่นยังใช้กติกาเดิม
     """
     customers = list(own_port_customers)
     if not customers:
@@ -13801,9 +13832,13 @@ def _exportDocumentDuplicateTicketsQ(own_port_bws, own_port_customers,
         if mine_customers_with_scale:
             duplicate |= Q(bws_id__in=own_port_bws, customer_id__in=list(mine_customers_with_scale))
         return duplicate
+    mine_ticket_ports = mine_ticket_ports or {}
     for customer_id, go_live in own_port_customers.items():
-        if go_live is not None:
+        if go_live is not None and customer_id not in mine_ticket_ports:
             duplicate |= Q(customer_id=customer_id, date__gte=go_live)
+    port_stations = sorted({b for stations in mine_ticket_ports.values() for b in stations})
+    if port_stations and mine_customers_with_scale:
+        duplicate |= Q(bws_id__in=port_stations, customer_id__in=list(mine_customers_with_scale))
     return duplicate
 
 
@@ -14212,10 +14247,14 @@ def _exportDocumentBaseQuerySet(own_port_bws, other_bws, export_customers, own_p
     ).exclude(weight_id__in=_exportDocumentDomesticIds())
     # ตัดท่าเรือ -> ท่าเรือ และใบเหมืองที่ซ้ำกับใบท่าเรือ ตั้งแต่ชั้น query
     # หน้าเว็บ (ยอดรวม/แบ่งหน้า) ไฟล์ export และไฟล์แก้ไขรายเที่ยว จะได้ใช้ชุดเดียวกันเสมอ
+    # ท่าเรือที่ติ๊ก "ยึดใบเหมือง" มีผลเฉพาะแบบเที่ยวตัดใบซ้ำ แบบ 2 / 3 เลือกฝั่งให้ทุกท่าเรือเองอยู่แล้ว
+    mine_ticket_ports = (_exportDocumentMineTicketPorts()
+                         if source == EXPORT_DOC_SOURCE_DEDUP else {})
     mine_customers_with_scale = (_exportDocumentMineCustomersWithScale(other_bws)
-                                 if source == EXPORT_DOC_SOURCE_MINE else ())
+                                 if source == EXPORT_DOC_SOURCE_MINE or mine_ticket_ports else ())
     duplicate_q = _exportDocumentDuplicateTicketsQ(own_port_bws, own_port_customers,
-                                                   source, mine_customers_with_scale)
+                                                   source, mine_customers_with_scale,
+                                                   mine_ticket_ports)
     if duplicate_q is not None:
         base_qs = base_qs.exclude(duplicate_q)
     return base_qs
@@ -14254,7 +14293,9 @@ def _exportDocumentQuerySet(request, params=None):
                                                   tuple(sorted(other_bws)),
                                                   tuple(sorted(export_customers)),
                                                   tuple(sorted(own_port_customers.items(),
-                                                               key=lambda kv: kv[0]))))
+                                                               key=lambda kv: kv[0])),
+                                                  # ติ๊ก / เอาติ๊ก "ยึดใบเหมือง" ออก รายชื่อเดือนต้องคิดใหม่
+                                                  tuple(sorted(_exportDocumentMineTicketPorts()))))
     _exportProgressSet(request, 10, 'กำลังหาเดือนที่มีข้อมูล')
     month_list = cache.get(cache_key)
     if month_list is None:

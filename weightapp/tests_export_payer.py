@@ -559,14 +559,11 @@ class PayerAllocationTests(TestCase):
 
     ORIGIN = 'ศิลาชัยสุราษฎร์'
 
-    def card_post(self, cards, action='preview', basis='origin', source=None):
+    def card_post(self, cards, action='preview', basis='origin'):
         """cards = [{'origin', 'teams': {(ปลายทาง, หิน)}, 'lines': [(บริษัท, kind, ตัน)]}]
-        ติ๊กทีมตามชื่อเส้น (ข้อมูลทดสอบมีทีมเดียวต่อเส้น) · prev = origin ให้ระบบเก็บค่าที่ติ๊กไว้
-        source = แหล่งใบชั่ง (ไม่ส่ง = แหล่งที่บันทึกไว้ / แบบเดิม)"""
-        index = self.team_index(basis, source)
+        ติ๊กทีมตามชื่อเส้น (ข้อมูลทดสอบมีทีมเดียวต่อเส้น) · prev = origin ให้ระบบเก็บค่าที่ติ๊กไว้"""
+        index = self.team_index(basis)
         data = {'month': '2026-08', 'basis': basis, 'cards': len(cards), 'action': action}
-        if source:
-            data['source'] = source
         for n, card in enumerate(cards):
             data['card-%d-origin' % n] = card['origin']
             data['card-%d-prev' % n] = card['origin']
@@ -585,11 +582,9 @@ class PayerAllocationTests(TestCase):
                     data['stons-%d-%d' % (n, i)] = json.dumps(line[4], ensure_ascii=False)
         return self.client.post('/exportDocument/payer/', data, follow=True)
 
-    def team_index(self, basis='origin', source=None):
+    def team_index(self, basis='origin'):
         """{(ปลายทาง, หิน): index ของทีม} จากการ์ดที่เพิ่งเลือกต้นทาง"""
         data = {'month': '2026-08', 'basis': basis, 'cards': 1, 'card-0-origin': self.ORIGIN, 'action': 'refresh'}
-        if source:
-            data['source'] = source
         response = self.client.post('/exportDocument/payer/', data)
         card = response.context['plan']['cards'][0]
         return {(r['destination'], p['stone']): t['index']
@@ -1046,74 +1041,41 @@ class PayerAllocationTests(TestCase):
                           (self.ORIGIN, OTHER_PORT, STONE_2, [self.creative.id])])
         self.assertEqual(reopened['allocations'], saved['allocations'])
 
-    # ---------- แหล่งใบชั่ง ----------
-    # ข้อมูลทดสอบ : เที่ยว 10 เป็นใบท่าเรือ (P1V) ของเหมืองที่มีตาชั่ง (W1A) จึงหายไปในแหล่ง "เหมืองต้นทาง"
-    # (ไม่มีใบเหมืองคู่ของมันในข้อมูลชุดนี้) ส่วนเที่ยว 30, 31 ไปท่าเรือบริษัทอื่น อยู่ทุกแหล่ง
+    # ---------- แหล่งใบชั่ง (เอาออกแล้ว 14 ธ.ค. 2569 ใช้เที่ยวตัดใบซ้ำอย่างเดียว) ----------
+    # ข้อมูลทดสอบ : เที่ยว 10 เป็นใบท่าเรือ (P1V) เส้นท่าเรือเรา ส่วนเที่ยว 30, 31 ไปท่าเรือบริษัทอื่น
 
     def card_routes(self, response):
         return {(r['destination'], p['stone']) for c in response.context['plan']['cards']
                 for r in c['routes'] for p in r['products']}
 
-    def test_card_source_default_is_old_rule_and_is_saved(self):
+    def test_card_page_has_no_source_choice(self):
         from weightapp.models import ExportDocumentPayerCardSet
         page = self.client.get('/exportDocument/payer/', {'month': '2026-08'})
-        self.assertEqual((page.context['source'], page.context['saved_source']), (views.EXPORT_DOC_SOURCE_DEDUP, ''))
-        self.assertContains(page, '<option value="dedup" selected>1. เที่ยวตัดใบซ้ำ</option>', html=False)
-        self.assertNotContains(page, 'source-changed')
+        self.assertNotContains(page, 'name="source"')
+        self.assertNotContains(page, 'แหล่งใบชั่ง')
         self.card_post([{'origin': self.ORIGIN, 'lines': [(self.mine, 'rest', '')]}], action='save')
-        self.assertEqual(ExportDocumentPayerCardSet.objects.get().data['source'], views.EXPORT_DOC_SOURCE_DEDUP)
+        self.assertNotIn('source', ExportDocumentPayerCardSet.objects.get().data)
+        # ?source= ของลิงก์เก่าไม่มีผล : เส้นท่าเรือเรา (เที่ยว 10) ยังอยู่ในการ์ด
+        refresh = {'month': '2026-08', 'cards': 1, 'card-0-origin': self.ORIGIN, 'action': 'refresh',
+                   'source': 'mine'}
+        self.assertIn((OWN_PORT, STONE_2), self.card_routes(self.client.post('/exportDocument/payer/', refresh)))
 
-    def test_card_mine_source_changes_the_trips(self):
-        """แหล่งเหมืองต้นทาง : ใบท่าเรือของเหมืองที่มีตาชั่งถูกตัด เส้นท่าเรือเรา (เที่ยว 10) หายจากการ์ด"""
-        refresh = {'month': '2026-08', 'cards': 1, 'card-0-origin': self.ORIGIN, 'action': 'refresh'}
-        dedup = self.client.post('/exportDocument/payer/', refresh)
-        mine = self.client.post('/exportDocument/payer/', dict(refresh, source=views.EXPORT_DOC_SOURCE_MINE))
-        self.assertIn((OWN_PORT, STONE_2), self.card_routes(dedup))
-        self.assertEqual(self.card_routes(mine), {(OTHER_PORT, STONE_2), (OTHER_PORT, STONE_6)})
-        self.assertContains(mine, '<input type="hidden" name="source" value="mine">', html=False)
-
-    def test_card_save_with_source_then_files_and_old_page_follow_it(self):
-        """บันทึกด้วยแหล่งเหมืองต้นทาง : เปิดหน้าใหม่ได้แหล่งเดิม ไฟล์ของนาม / หน้าแบบเดิม ใช้แหล่งนี้ และบอกแหล่งไว้"""
+    def test_month_saved_with_a_removed_source_reads_dedup_trips(self):
+        """เดือนที่เคยบันทึกด้วยแหล่ง "เหมืองต้นทาง" (ตอนยังมีช่อง) : ตอนนี้อ่านด้วยแบบเดิม ไฟล์ไม่บอกแหล่ง"""
         from weightapp.models import ExportDocumentPayerCardSet
-        mine_source = views.EXPORT_DOC_SOURCE_MINE
-        saved = self.card_post([{'origin': self.ORIGIN, 'lines': [(self.mine, 'rest', '')]}],
-                               action='save', source=mine_source)
-        self.assertEqual(saved.context['plan']['errors'], [])
-        self.assertEqual(ExportDocumentPayerCardSet.objects.get().data['source'], mine_source)
-        self.assertEqual({a.destination for a in ExportDocumentPayerRowAllocation.objects.all()}, {OTHER_PORT})
+        self.card_post([{'origin': self.ORIGIN, 'lines': [(self.mine, 'rest', '')]}], action='save')
+        card_set = ExportDocumentPayerCardSet.objects.get()
+        card_set.data = dict(card_set.data, source='mine')
+        card_set.save()
 
         reopened = self.client.get('/exportDocument/payer/', {'month': '2026-08'})
-        self.assertEqual((reopened.context['source'], reopened.context['saved_source']), (mine_source, mine_source))
-        self.assertContains(reopened, '(แหล่งเหมืองต้นทาง)')
-        self.assertContains(reopened, 'ไฟล์ทุกปุ่มด้านล่างออกตามแหล่งใบชั่ง <strong>เหมืองต้นทาง</strong>')
+        self.assertEqual(reopened.context['plan']['errors'], [])
+        self.assertIn((OWN_PORT, STONE_2), self.card_routes(reopened))
+        self.assertNotContains(reopened, 'แหล่งใบชั่ง')
 
         response = self.download(self.mine)
         self.assertEqual(response.status_code, 200)
-        self.assertIn(quote('แหล่งเหมืองต้นทาง'), response['Content-Disposition'])
-        wb = openpyxl.load_workbook(io.BytesIO(response.content))
-        self.assertEqual(wb['บันทึกรายเที่ยว'][views.EXPORT_DOC_PAYER_SOURCE_CELL].value, 'แหล่งใบชั่ง: เหมืองต้นทาง')
-        self.assertEqual(set(self.trip_cells(wb)), {'30', '31'})
-
-        old = self.page()
-        self.assertEqual(old.context['trip_count'], 2)
-        self.assertContains(old, 'เหมืองต้นทาง</strong> ตามที่บันทึกไว้')
-        self.assertContains(old, 'ไฟล์ทุกปุ่มด้านล่างออกตามแหล่งใบชั่ง <strong>เหมืองต้นทาง</strong>')
-
-    def test_card_viewing_another_source_warns_and_files_keep_saved_source(self):
-        """บันทึกด้วยแบบเดิม แล้วเปิดดูแหล่งอื่น : เตือน · การ์ดหลุดทีมที่ไม่มีในแหล่งนั้น · ไฟล์ยังออกตามที่บันทึก"""
-        self.card_post([{'origin': self.ORIGIN, 'lines': [(self.mine, 'rest', '')]}], action='save')
-        view = self.client.get('/exportDocument/payer/', {'month': '2026-08', 'source': views.EXPORT_DOC_SOURCE_MINE})
-        self.assertEqual(view.context['plan']['errors'], [])
-        self.assertContains(view, 'source-changed')
-        self.assertContains(view, 'เดิมบันทึกไว้ด้วยแหล่ง เที่ยวตัดใบซ้ำ')
-        # กล่องปุ่มไฟล์บอกแหล่งที่บันทึก ไม่ใช่แหล่งที่กำลังดู
-        self.assertContains(view, 'ไฟล์ทุกปุ่มด้านล่างออกตามแหล่งใบชั่ง <strong>เที่ยวตัดใบซ้ำ</strong>')
-        self.assertNotIn((OWN_PORT, STONE_2), self.card_routes(view))
-        # สรุปที่บันทึก / ไฟล์ = แบบเดิม : เส้นท่าเรือเรายังอยู่
-        summary = view.context['export_plan']['summary']
-        self.assertIn(OWN_PORT, [r['destination'] for o in summary['origins'] for r in o['routes']])
-        response = self.download(self.mine)
         self.assertNotIn(quote('แหล่ง'), response['Content-Disposition'])
         wb = openpyxl.load_workbook(io.BytesIO(response.content))
-        self.assertIsNone(wb['บันทึกรายเที่ยว'][views.EXPORT_DOC_PAYER_SOURCE_CELL].value)
+        self.assertIsNone(wb['บันทึกรายเที่ยว']['H3'].value)
         self.assertIn('10', self.trip_cells(wb))

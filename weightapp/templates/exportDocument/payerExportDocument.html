@@ -94,12 +94,6 @@
     </div>
     {% elif plan %}
 
-    {% if source_note %}
-    <div class="alert alert-light-primary py-2">
-      ใช้เที่ยวจากแหล่งใบชั่ง <strong>{{ source_note }}</strong> ตามที่บันทึกไว้ในหน้าแบ่งนามแบบการ์ด (เปลี่ยนแหล่งได้ที่หน้าแบบการ์ด)
-    </div>
-    {% endif %}
-
     {% if plan.orphans %}
     <div class="alert alert-light-danger color-danger">
       มีนาม / เป้าที่เลือกไว้ แต่เดือนนี้ไม่มีแถวทีมหรือหินนั้นแล้ว (ข้อมูลชั่งเปลี่ยนหลังเลือก) กดบันทึกอีกครั้งเพื่อเอาออก :
@@ -318,7 +312,7 @@
       </div>
     </form>
 
-    {% include "exportDocument/_payerExportButtons.html" with payer_source_label=payer_source_label %}
+    {% include "exportDocument/_payerExportButtons.html" %}
     {% endif %}
   </section>
 </div>

@@ -20,14 +20,6 @@
       {% for t in plan.multi_payer_teams %}<span class="text-nowrap">{{ t.team }} ({{ t.names|join:", " }})</span>{% if not forloop.last %}, {% endif %}{% endfor %}
     </div>
     {% endif %}
-    {% if payer_source_label %}
-    {# แหล่งใบชั่งของไฟล์ = แหล่งที่ใช้ตอนบันทึกการแบ่งนาม ไม่ใช่แหล่งที่กำลังเลือกดูบนจอ (ดู _exportDocumentPayerSavedScope) #}
-    <div class="alert alert-light-primary py-2 mb-2 small payer-file-source">
-      <i class="fa-solid fa-scale-balanced" aria-hidden="true"></i>
-      ไฟล์ทุกปุ่มด้านล่างออกตามแหล่งใบชั่ง <strong>{{ payer_source_label }}</strong> (แหล่งที่บันทึกการแบ่งนามไว้)
-      · เปลี่ยนแหล่งบนจอแล้วต้องกดบันทึกก่อน ตันและปุ่มตรงนี้ถึงจะเปลี่ยน
-    </div>
-    {% endif %}
     {% if not plan.can_export %}
     <div class="alert alert-light-danger color-danger mb-2">
       {% if plan.over_rows %}มีแถวทีมที่แบ่งตันเกินยอดของแถว {{ plan.over_rows }} แถว (สีแดง) · {% endif %}

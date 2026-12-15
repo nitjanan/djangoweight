@@ -299,20 +299,7 @@
             checkbox แยกคอลัมน์ของตัวเองพร้อมหัวข้อ ให้แถวเดียวกับ "ชนิดแร่/หิน" ชิดล่างตรงกัน
             (form ใช้ align-items-end) กล่อง checkbox สูงเท่าช่อง select จะได้อยู่บรรทัดเดียวกับ dropdown
           {% endcomment %}
-          <div class="form-group col-md-3">
-            <label for="source">
-              แหล่งใบชั่ง
-              <i class="fa-regular fa-circle-question text-muted"
-                 title="มีผลเฉพาะเที่ยวที่ไปท่าเรือเรา (เที่ยวละ 2 ใบ : ใบเหมือง + ใบท่าเรือ) &#10;1. เที่ยวตัดใบซ้ำ = แบบเดิม : หลังวันเปิดใช้ตาชั่งท่าเรือนับใบท่าเรือ ก่อนหน้านั้นนับใบเหมือง &#10;2. เหมืองต้นทาง = นับใบเหมือง ตัดใบท่าเรือ (นน.ปลายทางใช้ที่กรอกเองในไฟล์แก้ไขรายเที่ยว) &#10;3. แค่ท่าเรือ = นับใบท่าเรืออย่างเดียว เที่ยวที่ท่าเรือไม่มีใบจะไม่ขึ้น &#10;เที่ยวไปท่าเรือบริษัทอื่นใช้ใบเหมืองทุกแบบ, ปุ่ม Excel ออกไฟล์ตามแหล่งที่เลือก"></i>
-            </label>
-            <select class="form-select" id="source" name="source">
-              {% for value, label in source_options %}
-                <option value="{{ value }}" {% if value == selected_source %}selected{% endif %}>{{ label }}</option>
-              {% endfor %}
-            </select>
-          </div>
-
-          <div class="form-group col-md-3">
+          <div class="form-group col-md-6">
             <label class="d-block">ตัวเลือกเพิ่มเติม</label>
             <div class="d-flex flex-wrap align-items-center gap-3 export-doc-options">
               <div class="form-check mb-0">
@@ -339,15 +326,6 @@
         {% if filter_conflict %}
         <div class="alert alert-info mt-3 mb-0 export-filter-conflict">
           <i class="fa-solid fa-circle-info"></i> {{ filter_conflict }}
-        </div>
-        {% endif %}
-        {% if not source_is_default %}
-        {# แจ้งไว้ตลอดว่ากำลังดูแหล่งอื่น : ตัวเลขบนจอและในไฟล์จะไม่เท่ากับแบบเดิม กันคนลืมว่าสลับไว้ #}
-        <div class="alert alert-warning mt-3 mb-0 export-source-alert">
-          <i class="fa-solid fa-triangle-exclamation"></i>
-          กำลังดูแหล่งใบชั่ง <b>{{ source_label }}</b> : เที่ยวไปท่าเรือเรานับจาก{% if selected_source == 'mine' %}ใบเหมือง (ตัดใบท่าเรือ){% else %}ใบท่าเรืออย่างเดียว (ตัดใบเหมือง){% endif %}
-          ปุ่ม Excel ของแผงหน้าเหมือง (ไฟล์แก้ไขรายเที่ยว, ใบสรุปหน้าเหมือง) ออกไฟล์ตามแหล่งนี้
-          หน้าแบ่งนามมีช่องเลือกแหล่งของตัวเอง (ไฟล์ของนามออกตามแหล่งที่บันทึกการแบ่งนามไว้)
         </div>
         {% endif %}
       </div>
@@ -1526,17 +1504,13 @@
 <script>
   // ตัวกรองห้ามขัดกัน (ฝั่ง server เช็กซ้ำอีกชั้นใน _exportDocumentQuerySet)
   //  - "ชั่งที่" กับ "ส่งออกลงท่าเรือ" : ปิดตัวเลือกที่ได้ 0 เที่ยว (เช่น ตาชั่งท่าเรือ + ลงท่าเรือบริษัทอื่น)
-  //    จำนวนเที่ยวมาจาก server นับด้วยเงื่อนไขเดียวกับตาราง (เดือน ทีม หิน ยกเลิก เส้นทาง แหล่งใบชั่ง)
-  //  - "แหล่งใบชั่ง" มีผลแค่เที่ยวลงท่าเรือของบริษัท : เลือกลงท่าเรือบริษัทอื่น = ปิดไว้ (ใช้แบบเดิม)
-  //  - เปลี่ยนแหล่งใบชั่ง = ชุดเที่ยวเปลี่ยน จำนวนด้านบนใช้ไม่ได้แล้ว จึงโหลดหน้าใหม่ทันที
+  //    จำนวนเที่ยวมาจาก server นับด้วยเงื่อนไขเดียวกับตาราง (เดือน ทีม หิน ยกเลิก เส้นทาง)
   (function () {
     var dataEl = document.getElementById('station-case-counts');
     var bws = document.getElementById('bws');
     var kase = document.getElementById('case');
-    var source = document.getElementById('source');
-    if (!dataEl || !bws || !kase || !source) { return; }
+    if (!dataEl || !bws || !kase) { return; }
     var counts = JSON.parse(dataEl.textContent) || {};
-    var OTHER = '{{ case_other_port }}';
 
     function countOf(station, caseValue) {
       var c = counts[station] || {};
@@ -1565,16 +1539,9 @@
         // ไม่เลือกเคส = ตาชั่งที่ 0 เที่ยวยังเลือกได้ (ไว้ดูกล่องเตือน เช่น เส้นทางยังไม่มีราคา)
         o.disabled = !!caseValue && n === 0;
       });
-      var sourceOff = caseValue === OTHER;
-      source.disabled = sourceOff;
-      source.title = sourceOff ? 'ดูเฉพาะเที่ยวลงท่าเรือบริษัทอื่น : มีแต่ใบเหมือง แหล่งใบชั่งไม่มีผล' : '';
     }
     bws.addEventListener('change', refresh);
     kase.addEventListener('change', refresh);
-    source.addEventListener('change', function () {
-      var btn = source.form.querySelector('button[type="submit"]');
-      if (source.form.requestSubmit) { source.form.requestSubmit(btn); } else { source.form.submit(); }
-    });
     refresh();
   })();
 </script>

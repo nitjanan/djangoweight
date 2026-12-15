@@ -10,7 +10,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from django.views.decorators.cache import cache_control
 from django.contrib.auth.forms import AuthenticationForm
 from django.core.paginator import Paginator
-from weightapp import xlsx_template
+from weightapp import xlsx_field_guide, xlsx_template
 from weightapp.views_similar_base import similarBaseContext
 from weightapp.views_base_usage import weightUsageContext
 from weightapp.base_view_mode import blockSaveInViewMode
@@ -13282,7 +13282,7 @@ def _exportDocumentWriteExpressSheet(workbook, lines, stats):
     worksheet['A2'] = ('sheet นี้เป็นข้อมูลดิบไว้ตรวจสอบอย่างเดียว ไม่มีสูตรไหนอ้างถึง '
                        '| คัดบิลด้วยคำนำหน้าเลขที่เอกสาร ซึ่งบอกว่าเติมที่สาขาไหน '
                        '| ราคาน้ำมันเฉลี่ยที่ใช้คิดค่าขนส่ง = เงินรวม ÷ ลิตรรวม ต่อทีม x สาขา '
-                       '(ตาราง Q-U ในชีต %s)' % EXPORT_DOC_RATE_SHEET)
+                       '(ตาราง T-X ในชีต %s)' % EXPORT_DOC_RATE_SHEET)
     counts = ('บิลทั้งหมด %s ใบ | เป็นของทีมรถร่วม %s รายการ | ไม่ใช่ทีมรถร่วม %s ใบ '
               '| บิลซ้ำที่ตัดออก %s' % (
                   stats.get('bills', 0), len(lines),
@@ -16865,6 +16865,8 @@ def _exportDocumentAccountingWorkbook(request, rows, rate_rows, rate_stats, fuel
 
     _exportDocumentAddSortFilters(workbook)
     _exportDocumentPaySheetFilter(workbook)
+    # โน้ตที่หัวคอลัมน์ + ชีตรวม : ข้อมูลในช่องนี้ถูกนำไปใช้ต่อที่ไหน (ทำท้ายสุด หัวคอลัมน์ครบทุกชีตแล้ว)
+    xlsx_field_guide.add_field_guide(workbook)
     return workbook
 
 

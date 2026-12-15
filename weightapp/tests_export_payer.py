@@ -21,7 +21,7 @@ from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.test import TestCase, override_settings
 
-from weightapp import views
+from weightapp import views, xlsx_field_guide
 from weightapp.models import (BaseBusiness, BaseCompany, BaseCompanyMapBaseCustomer, BaseCustomer,
                               BaseWeightStation, BaseWeightType, ExportDocumentPayerAllocation,
                               ExportDocumentPayerRowAllocation, INTERNATIONAL_FREIGHT_RATE_FIRST_DATE,
@@ -324,6 +324,43 @@ class PayerAllocationTests(TestCase):
         calc = wb[views.EXPORT_DOC_RATE_SHEET]
         self.assertIsNone(calc.auto_filter.ref)
         self.assertTrue(str(calc['R204'].value).startswith('='))
+
+    def test_field_guide_matches_the_sheets(self):
+        """คำอธิบาย "ช่องนี้ใช้ต่อที่ไหน" : โน้ตติดถูกหัวคอลัมน์ทุกช่อง และมีชีตรวมท้ายไฟล์
+        ย้าย / เปลี่ยนหัวคอลัมน์ใน template แล้วลืมแก้คำอธิบาย เทสต์นี้จะฟ้อง"""
+        self.allocate()
+        wb = openpyxl.load_workbook(io.BytesIO(self.download(self.mine).content))
+
+        def flat(text):
+            return ''.join(str(text or '').replace('▍', '').split())
+
+        def check(ws, name, fields):
+            for field in fields:
+                anchors = xlsx_field_guide.guide_anchors(ws, field)
+                self.assertTrue(anchors, (name, field['cells']))
+                for anchor in anchors:
+                    cell = ws[anchor]
+                    self.assertIn(flat(cell.value)[:5], flat(field['title']), (name, anchor))
+                    self.assertIn(field['use'], cell.comment.text, (name, anchor))
+        for name, _summary, fields in xlsx_field_guide.FIELD_GUIDE:
+            self.assertIn(name, wb.sheetnames)
+            if name != views.EXPORT_DOC_EXPRESS_SHEET:
+                check(wb[name], name, fields)
+        # เทสต์ต่อ Express ไม่ได้ : ชีต express ไม่มีหัวตาราง ต้องไม่มีโน้ตค้างบนช่องว่าง
+        self.assertFalse([c.coordinate for row in wb['express'].iter_rows() for c in row if c.comment])
+        # อ่านบิลได้ : มีหัวตาราง โน้ตครบทุกคอลัมน์
+        with_bills = openpyxl.Workbook()
+        views._exportDocumentWriteExpressSheet(with_bills, [], {})
+        xlsx_field_guide.add_field_guide(with_bills)
+        check(with_bills['express'], 'express', dict((n, f) for n, _s, f in xlsx_field_guide.FIELD_GUIDE)['express'])
+        self.assertEqual(wb.sheetnames[-1], xlsx_field_guide.FIELD_GUIDE_SHEET)
+        guide = wb[xlsx_field_guide.FIELD_GUIDE_SHEET]
+        links = [c.hyperlink.location for row in guide.iter_rows(max_col=1) for c in row if c.hyperlink]
+        self.assertIn("'บันทึกรายเที่ยว'!M5", links)
+        self.assertIn("'คำนวณค่าขนส่ง'!O4", links)
+        # เปิดไฟล์มายังเจอบันทึกรายเที่ยวก่อนเหมือนเดิม และไม่มีสูตรไหนอ้างชีตคำอธิบาย
+        self.assertEqual(wb.active.title, 'บันทึกรายเที่ยว')
+        self.assertFalse([c.coordinate for row in guide.iter_rows() for c in row if c.data_type == 'f'])
 
     def test_rate_sheet_sort_filter_needs_unique_rows_in_formula_range(self):
         """คีย์ซ้ำ / แถวเกินช่วงสูตร = เรียงแล้วยอดเปลี่ยน : ไม่ใส่ปุ่ม คงสูตรไว้"""

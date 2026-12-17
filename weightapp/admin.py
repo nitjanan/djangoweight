@@ -874,9 +874,9 @@ class BaseCompanyMapCustomerAliasInline(admin.TabularInline):
 class BaseCompanyMapBaseCustomerAdmin(ImportExportModelAdmin, admin.ModelAdmin):
     # ติ๊กปลายทางส่งออกได้จากหน้ารายการเลย ไม่ต้องเปิดทีละแถว เวลาไล่เก็บกวาดทั้งตาราง
     list_display = ('id', 'name', 'base_company', 'base_customer', 'alias_codes',
-                    'is_export_destination', 'is_domestic_destination', 'oi_soc_code')
-    list_editable = ('is_export_destination', 'is_domestic_destination')
-    list_filter = ('is_export_destination', 'is_domestic_destination')
+                    'is_export_destination', 'is_domestic_destination', 'use_mine_ticket', 'oi_soc_code')
+    list_editable = ('is_export_destination', 'is_domestic_destination', 'use_mine_ticket')
+    list_filter = ('is_export_destination', 'is_domestic_destination', 'use_mine_ticket')
     search_fields = ('base_company__name', 'base_customer__customer_name', 'oi_soc_code',
                      'customer_aliases__base_customer__customer_id')
     autocomplete_fields = ['base_company', 'base_customer']

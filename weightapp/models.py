@@ -1516,6 +1516,13 @@ class BaseCompanyMapBaseCustomer(models.Model):
     # ยังไม่มีหน้าไหนใช้ เตรียมไว้ให้รายงานฝั่งขายในประเทศ
     is_domestic_destination = models.BooleanField(default=False,
                                                   verbose_name="ใช้เป็นปลายทางในประเทศ")
+    # มีผลเฉพาะแถวที่เป็นท่าเรือของเรา (บริษัท biz = ขายหินส่งออก) กับแหล่งใบชั่งแบบ "1. เที่ยวตัดใบซ้ำ"
+    # ติ๊ก   -> เที่ยวที่ปลายทางเป็นท่าเรือนี้ นับใบเหมืองต้นทาง ตัดใบชั่งของท่าเรือนี้ที่ซ้ำกับใบเหมือง
+    #          (ใช้ตอนข้อมูลตาชั่งของท่าเรือเชื่อไม่ได้ เช่นท่าเรือกระบี่ 12/2569)
+    # ไม่ติ๊ก -> แบบเดิม นับใบท่าเรือตั้งแต่วันที่ท่าเรือเปิดใช้ตาชั่ง
+    # ไม่มีวันที่ ติ๊ก / เอาออกแล้วมีผลทุกเดือนทันที (ดู _exportDocumentDuplicateTicketsQ)
+    use_mine_ticket = models.BooleanField(default=False,
+                                          verbose_name="ยึดใบเหมือง (ไม่ใช้ใบชั่งของท่าเรือนี้)")
 
     class Meta:
         db_table = 'base_company_map_base_customer'

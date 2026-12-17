@@ -404,11 +404,10 @@
       <div id="main">
         <!-- Scrollable Tab CPT*เลือกตามบริษัท-->
         {% if request.user.is_authenticated %}
-          <div class="my-3">
-            <div class="scroller scroller-left float-start mt-2"><i class="bi bi-caret-left-fill"></i></div>
-            <div class="scroller scroller-right float-end mt-2"><i class="bi bi-caret-right-fill"></i></div>
-            <div class="wrapper-nav">
-                <nav class="nav nav-tabs list mt-2" id="myTab" role="tablist">
+          <!-- แถบแท็บอยู่ระนาบเดียวกับโลโก้ Prod. ใน sidebar (ไม่มี margin บน) -->
+          <div class="mb-3">
+            <div class="company-tabs-wrapper">
+                <nav class="nav nav-tabs flex-nowrap company-tabs" id="myTab" role="tablist" style="flex-wrap: nowrap;">
                   {% for tab in company_tab %}
                     {% if 'ALL' in tab.code %}
                       <a id="{{tab.code}}" class="nav-item nav-link pointer {{ALL}} {{disabledTab}}" data-bs-toggle="tab" data-bs-target="#tab1" role="tab" aria-controls="public" aria-selected="true" onClick="setCompany('{{tab.code}}')">{{tab.code}}-{{tab.name}}</a>
@@ -456,6 +455,11 @@
                     <a id="{{tab.code}}" class="nav-item nav-link pointer {{KP}} {{disabledTab}}" role="tab" data-bs-toggle="tab" onClick="setCompany('{{tab.code}}')">{{tab.code}}-{{tab.name}}</a>
                     {%endif%}
                   {%endfor%}
+                  <!-- แท็บที่เกินความกว้างจะถูกย้ายมาไว้ใน dropdown นี้ (company-tabs-overflow.js) -->
+                  <div class="nav-item dropdown company-tabs-more d-none">
+                    <a class="nav-link dropdown-toggle pointer" role="button" aria-expanded="false">เพิ่มเติม <span class="badge rounded-pill bg-primary company-tabs-count"></span></a>
+                    <ul class="dropdown-menu dropdown-menu-end"></ul>
+                  </div>
                 </nav>
             </div>
           </div>
@@ -508,9 +512,9 @@
     <!-- CSS3 backed JavaScript animation framework -->
     <script src="{% static 'js/move/move.min.js' %}"></script>
 
-    <!-- scrollable-tabs framework -->
-    <link href="{% static 'css/scrolling/scrollable-tabs.css' %}" rel="stylesheet" />
-    <script src="{% static 'js/scrolling/scrollable-tabs.js' %}"></script>
+    <!-- แท็บบริษัท: แท็บที่เกินความกว้างย้ายไปอยู่ใน dropdown "เพิ่มเติม" -->
+    <link href="{% static 'css/scrolling/scrollable-tabs.css' %}?v=16" rel="stylesheet" />
+    <script src="{% static 'js/scrolling/company-tabs-overflow.js' %}?v=8"></script>
 
     <!-- tabSidebar -->
     <script src="{% static 'js/tabSidebar/tab.js' %}"></script>

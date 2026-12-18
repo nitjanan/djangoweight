@@ -2290,3 +2290,55 @@ class WeightMirror(models.Model):
 
     def __str__(self):
         return '%s %s:%s (%s)' % (self.comp_code, self.table_name, self.row_id, self.action)
+
+
+class WeightMirrorStationConfig(models.Model):
+    """ตารางเวลาส่งสำเนาของแต่ละตาชั่ง (bws) : เปิด/ปิด, รอบ, วินาทีที่เลื่อน, หยุดพัก
+
+    server ส่งค่านี้กลับไปในคำตอบของ weightmirror/api/bulk/ (คีย์ next) และ weightmirror/api/config/
+    กลุ่ม (tier) คำนวณใหม่ทุกคืนจากยอดชั่ง 30 วัน : python manage.py weight_mirror_schedule
+    แถว station_code='*' = ค่ารวมทุกตาชั่ง ; ปิดแถวนี้ = ปิดทั้งระบบ
+    """
+    GLOBAL = '*'
+    TIER_CHOICES = (('A', 'A งานเยอะ (5 นาที)'), ('B', 'B งานปานกลาง (10 นาที)'), ('C', 'C งานน้อย (15 นาที)'))
+
+    station_code = models.CharField(max_length=30, unique=True, verbose_name="ตาชั่ง (bws) หรือ * = ทุกตาชั่ง")
+    enabled = models.BooleanField(default=False, verbose_name="เปิดส่งสำเนา")
+    tier = models.CharField(max_length=1, choices=TIER_CHOICES, default='B', verbose_name="กลุ่ม")
+    tier_manual = models.BooleanField(default=False, verbose_name="ล็อกกลุ่มเอง (ไม่คำนวณใหม่ทุกคืน)")
+    interval_min = models.PositiveSmallIntegerField(null=True, blank=True,
+                                                    verbose_name="รอบ (นาที) ว่าง = ตามกลุ่ม")
+    offset_sec = models.PositiveIntegerField(default=0, verbose_name="วินาทีที่เลื่อนในรอบ")
+    pause_until = models.DateTimeField(null=True, blank=True, verbose_name="หยุดส่งถึง")
+    pause_reason = models.CharField(max_length=200, blank=True, default='', verbose_name="เหตุผลที่หยุด")
+    events_per_day = models.PositiveIntegerField(default=0, verbose_name="รายการเข้า/ออกต่อวัน (30 วันล่าสุด)")
+    last_seen_at = models.DateTimeField(null=True, blank=True, verbose_name="ส่งมาล่าสุด")
+    last_saved = models.PositiveIntegerField(default=0, verbose_name="แถวที่รับครั้งล่าสุด")
+    last_pending = models.IntegerField(null=True, blank=True, verbose_name="ค้างในคิวตาชั่ง (ตาชั่งแจ้ง)")
+    last_client_error = models.CharField(max_length=500, blank=True, default='', verbose_name="error ล่าสุดที่ตาชั่งแจ้ง")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'weight_mirror_station_config'
+        verbose_name = 'ตารางส่งสำเนาข้อมูลชั่ง'
+        verbose_name_plural = 'ตารางส่งสำเนาข้อมูลชั่ง'
+        ordering = ['station_code']
+
+    def __str__(self):
+        return '%s %s' % (self.station_code, self.tier)
+
+
+class WeightMirrorBatch(models.Model):
+    """ชุดที่รับแล้ว (batch_id) กันบันทึกซ้ำเมื่อตาชั่งส่งชุดเดิมซ้ำ ; ลบทิ้งหลัง 7 วันโดย weight_mirror_schedule"""
+    batch_id = models.CharField(max_length=80, unique=True)
+    station_code = models.CharField(max_length=30, blank=True, default='', db_index=True)
+    saved = models.PositiveIntegerField(default=0)
+    received_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'weight_mirror_batch'
+        verbose_name = 'ชุดสำเนาที่รับแล้ว'
+        verbose_name_plural = 'ชุดสำเนาที่รับแล้ว'
+
+    def __str__(self):
+        return self.batch_id

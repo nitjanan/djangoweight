@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
 """API สำเนาข้อมูลชั่ง (ตาราง weight_mirror) ไว้กู้ local DB ของตาชั่งที่เสีย
 
-ตาชั่ง (WeightMirrorSync.cs) ส่งคิว sync_outbox ขึ้นมาทุก 3 นาที เป็นชุดละไม่เกิน 200 แถว บีบอัด gzip
+ตาชั่ง (WeightMirrorSync.cs) ส่งคิว sync_outbox ขึ้นมาเป็นชุดละไม่เกิน 200 แถว บีบอัด gzip
 ตอบ 2xx = ตาชั่ง mark ว่าส่งแล้ว ; ตอบอย่างอื่น = ตาชั่งส่งทั้งชุดซ้ำรอบหน้า
 ดังนั้นแถวที่ผิดรูปแบบต้องข้ามแล้วตอบ 200 ไม่งั้นทั้งชุดจะค้างส่งซ้ำไม่จบ
+
+รอบส่งของแต่ละตาชั่งไม่เท่ากัน : server ส่งค่าตั้งค่ารอบถัดไปกลับในคีย์ next ของทุกคำตอบ bulk
+และใน weightmirror/api/config/ (ตาชั่งเรียกตอนเปิดโปรแกรม) ดู weight_mirror_schedule.py
+batch_id (ไม่บังคับ) : ชุดที่เคยรับแล้วตอบ 200 โดยไม่บันทึกซ้ำ
 
 ไม่ใช่ข้อมูลจริง ข้อมูลจริงยังมาจาก weight/api/create/ ตอนเย็น ; สเปกดู docs/weight-mirror-api.md
 """
@@ -14,6 +18,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.core.paginator import EmptyPage, Paginator
+from django.db import IntegrityError
 from django.db.models import Count, Max, Min
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
@@ -24,8 +29,9 @@ from rest_framework.parsers import JSONParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from weightapp.models import Weight, WeightMirror
+from weightapp.models import Weight, WeightMirror, WeightMirrorBatch
 from weightapp.serializers import WeightSerializer
+from weightapp.weight_mirror_schedule import global_config, next_payload, station_config
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +101,15 @@ def weightMirrorBulk(request):
                         status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
 
     now = datetime.now()
+    batch_id = _clip(data.get('batch_id'), 80)
+    cfg = station_config(station_code)
+
+    # ชุดเดิมส่งซ้ำ (คำตอบรอบก่อนไปไม่ถึงตาชั่ง) : ตอบ 200 ให้ตาชั่ง mark ว่าส่งแล้ว ไม่บันทึกซ้ำ
+    if batch_id and WeightMirrorBatch.objects.filter(batch_id=batch_id).exists():
+        _touchStation(cfg, data, now, saved=0)
+        return Response({'saved': 0, 'skipped': [], 'duplicate': True,
+                         'next': next_payload(cfg, global_config(), now)}, status=status.HTTP_200_OK)
+
     # คีย์ซ้ำในชุดเดียวกัน เก็บตัวท้ายสุด (ใหม่สุด) ไม่งั้น bulk_create ชนกันเอง
     objs = {}
     skipped = []
@@ -137,7 +152,48 @@ def weightMirrorBulk(request):
         WeightMirror.objects.bulk_create(list(objs.values()), update_conflicts=True,
                                          update_fields=_UPDATE_FIELDS)
 
-    return Response({'saved': len(objs), 'skipped': skipped}, status=status.HTTP_200_OK)
+    if batch_id:
+        try:
+            WeightMirrorBatch.objects.create(batch_id=batch_id, station_code=station_code, saved=len(objs))
+        except IntegrityError:
+            pass  # ชุดเดียวกันมาถึงพร้อมกัน 2 ครั้ง : ข้อมูลเป็น upsert อยู่แล้ว ไม่เสียหาย
+
+    _touchStation(cfg, data, now, saved=len(objs))
+    return Response({'saved': len(objs), 'skipped': skipped, 'next': next_payload(cfg, global_config(), now)},
+                    status=status.HTTP_200_OK)
+
+
+def _touchStation(cfg, data, now, saved):
+    """จดว่าตาชั่งส่งมาล่าสุดเมื่อไร ค้างในคิวกี่แถว error ล่าสุดอะไร (pending/last_error ตาชั่งแจ้งมาเอง ไม่บังคับ)"""
+    if cfg is None:
+        return
+    cfg.last_seen_at = now
+    cfg.last_saved = saved
+    fields = ['last_seen_at', 'last_saved']
+    if 'pending' in data:
+        try:
+            cfg.last_pending = int(data.get('pending'))
+        except (TypeError, ValueError):
+            cfg.last_pending = None
+        fields.append('last_pending')
+    if 'last_error' in data:
+        cfg.last_client_error = _clip(data.get('last_error'), 500)
+        fields.append('last_client_error')
+    cfg.save(update_fields=fields)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def weightMirrorConfig(request):
+    """ค่าตั้งค่าการส่งสำเนาของตาชั่งนี้ : ?station_code= ; ตาชั่งเรียกตอนเปิดโปรแกรมครั้งเดียว
+
+    หลังจากนั้นใช้ค่าจากคีย์ next ในคำตอบของ bulk ไม่ต้องเรียกซ้ำ
+    """
+    station_code = _clip(request.GET.get('station_code'), 30)
+    if not station_code:
+        return Response({'error': 'ต้องมี station_code'}, status=status.HTTP_400_BAD_REQUEST)
+    now = datetime.now()
+    return Response({'next': next_payload(station_config(station_code), global_config(), now)})
 
 
 @api_view(['GET'])

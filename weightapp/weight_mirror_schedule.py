@@ -17,7 +17,7 @@ from datetime import date, timedelta
 
 from django.db.models import Count
 
-from weightapp.models import Weight, WeightMirrorStationConfig
+from weightapp.models import BaseWeightStation, Weight, WeightMirrorStationConfig
 
 TIER_INTERVAL_MIN = {'A': 5, 'B': 10, 'C': 15}
 TIER_A_MIN_EVENTS = 150
@@ -108,9 +108,10 @@ def recompute(days=30, today=None, dry_run=False):
     counts = events_per_day(days, today)
     configs = {c.station_code: c for c in
                WeightMirrorStationConfig.objects.exclude(station_code=WeightMirrorStationConfig.GLOBAL)}
-    # ตาชั่งที่มียอดชั่งแต่ยังไม่มีแถว : สร้างแบบปิดไว้
-    for bws in counts:
-        if bws not in configs:
+    # ตาชั่งที่ยังไม่มีแถว (มียอดชั่ง หรืออยู่ใน base_weight_station แต่ยังไม่มียอด เช่นสถานีใหม่) : สร้างแบบปิดไว้
+    # สถานีใหม่ที่ยังไม่มียอดได้กลุ่ม C ไปก่อน ; ถ้ารู้ว่างานเยอะ ให้ตั้งกลุ่มเองใน admin แล้วติ๊กล็อกกลุ่ม
+    for bws in set(counts) | set(BaseWeightStation.objects.values_list('id', flat=True)):
+        if bws and bws not in configs:
             configs[bws] = WeightMirrorStationConfig(station_code=bws, enabled=False)
 
     for code, cfg in configs.items():

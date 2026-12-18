@@ -149,12 +149,15 @@ class RecomputeTests(TestCase):
         WeightMirrorStationConfig.objects.create(station_code='Y2V', tier='A', tier_manual=True)
         WeightMirrorStationConfig.objects.create(station_code=GLOBAL, enabled=True)
 
+        BaseWeightStation.objects.create(id='T9S', des='สถานีใหม่ ยังไม่มียอดชั่ง')
         rows = {r[0]: r for r in recompute(today=self.TODAY)}
         self.assertNotIn(GLOBAL, rows)
         self.assertEqual({k: (v[1], v[2], v[4]) for k, v in rows.items()},
-                         {'J2S': ('A', 5, 160), 'W1V': ('B', 10, 80), 'T2V': ('C', 15, 12), 'Y2V': ('A', 5, 0)})
+                         {'J2S': ('A', 5, 160), 'W1V': ('B', 10, 80), 'T2V': ('C', 15, 12), 'T9S': ('C', 15, 0),
+                          'Y2V': ('A', 5, 0)})
         # เรียงจากงานเยอะ แล้วกระจายห่างเท่ากันในช่วง 600 วินาที
-        self.assertEqual([rows[k][3] for k in ('J2S', 'W1V', 'T2V', 'Y2V')], [0, 150, 300, 150])
+        self.assertEqual([rows[k][3] for k in ('J2S', 'W1V', 'T2V', 'T9S', 'Y2V')], [0, 120, 240, 360, 180])
+        self.assertFalse(WeightMirrorStationConfig.objects.get(station_code='T9S').enabled)
         self.assertFalse(WeightMirrorStationConfig.objects.get(station_code='J2S').enabled)
         self.assertTrue(WeightMirrorStationConfig.objects.get(station_code='Y2V').tier_manual)
 
@@ -171,3 +174,10 @@ class RecomputeTests(TestCase):
         call_command('weight_mirror_schedule', stdout=out)
         self.assertEqual(list(WeightMirrorBatch.objects.values_list('batch_id', flat=True)), ['new'])
         self.assertIn('deleted 1 old batches', out.getvalue())
+
+    def test_command_today_option(self):
+        self.add_weights('J2S', 80)
+        out = StringIO()
+        call_command('weight_mirror_schedule', '--today', self.TODAY.isoformat(), stdout=out)
+        cfg = WeightMirrorStationConfig.objects.get(station_code='J2S')
+        self.assertEqual((cfg.tier, cfg.events_per_day), ('A', 160))

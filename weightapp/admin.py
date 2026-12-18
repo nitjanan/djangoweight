@@ -963,3 +963,65 @@ class WeightMirrorAdmin(admin.ModelAdmin):
 
     def has_change_permission(self, request, obj=None):
         return False
+
+
+# ตารางส่งสำเนาข้อมูลชั่งของแต่ละตาชั่ง = หน้าสถานะ + สวิตช์เปิด/ปิด ; ดู weight_mirror_schedule.py
+from datetime import datetime as _datetime, timedelta as _timedelta
+
+from weightapp.models import WeightMirrorStationConfig
+from weightapp.weight_mirror_schedule import interval_of as _mirror_interval_of, recompute as _mirror_recompute
+
+
+@admin.register(WeightMirrorStationConfig)
+class WeightMirrorStationConfigAdmin(admin.ModelAdmin):
+    list_display = ('station_code', 'enabled', 'tier', 'tier_manual', 'interval_display', 'offset_sec',
+                    'events_per_day', 'status_display', 'last_seen_at', 'last_saved', 'last_pending',
+                    'pause_until', 'last_client_error')
+    list_filter = ('enabled', 'tier', 'tier_manual')
+    search_fields = ('station_code',)
+    readonly_fields = ('events_per_day', 'last_seen_at', 'last_saved', 'last_pending', 'last_client_error',
+                       'updated_at')
+    actions = ('enable_mirror', 'disable_mirror', 'pause_12h', 'clear_pause', 'recompute_schedule')
+
+    @admin.display(description='รอบ (นาที)')
+    def interval_display(self, obj):
+        return _mirror_interval_of(obj)
+
+    @admin.display(description='สถานะ')
+    def status_display(self, obj):
+        now = _datetime.now()
+        if obj.station_code == WeightMirrorStationConfig.GLOBAL:
+            return 'สวิตช์รวม'
+        if not obj.enabled:
+            return 'ปิด'
+        if obj.pause_until and obj.pause_until > now:
+            return 'หยุดพัก'
+        if obj.last_seen_at is None:
+            return 'ยังไม่เคยส่ง'
+        if obj.last_client_error:
+            return 'มี error'
+        # ส่งเฉพาะตอนมีข้อมูล : เงียบนานในเวลางานอาจแค่ไม่มีรถชั่ง ใช้ดูประกอบกับ last_pending
+        if now - obj.last_seen_at > _timedelta(minutes=_mirror_interval_of(obj) * 6):
+            return 'เงียบ'
+        return 'ปกติ'
+
+    @admin.action(description='เปิดส่งสำเนา')
+    def enable_mirror(self, request, queryset):
+        queryset.update(enabled=True)
+
+    @admin.action(description='ปิดส่งสำเนา')
+    def disable_mirror(self, request, queryset):
+        queryset.update(enabled=False)
+
+    @admin.action(description='หยุดพัก 12 ชั่วโมง')
+    def pause_12h(self, request, queryset):
+        queryset.update(pause_until=_datetime.now() + _timedelta(hours=12), pause_reason='หยุดจาก admin')
+
+    @admin.action(description='ยกเลิกหยุดพัก')
+    def clear_pause(self, request, queryset):
+        queryset.update(pause_until=None, pause_reason='')
+
+    @admin.action(description='คำนวณกลุ่มและวินาทีเลื่อนใหม่ (ทุกตาชั่ง)')
+    def recompute_schedule(self, request, queryset):
+        rows = _mirror_recompute()
+        self.message_user(request, 'คำนวณใหม่ %d ตาชั่ง' % len(rows))

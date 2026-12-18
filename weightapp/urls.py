@@ -314,6 +314,7 @@ urlpatterns = [
       path('weightmirror/api/list/', views_weight_mirror.weightMirrorList, name="weightMirrorList"),
       path('weightmirror/api/stations/', views_weight_mirror.weightMirrorStations, name="weightMirrorStations"),
       path('weightmirror/api/weight/', views_weight_mirror.weightMirrorWeightByIds, name="weightMirrorWeightByIds"),
+      path('weightmirror/api/config/', views_weight_mirror.weightMirrorConfig, name="weightMirrorConfig"),
 
       # ข้อมูลปฏิบัติงานการผลิต ให้ fleet-dashboard ดึงไป ดู views_production_api.py
       path('production/api/between/<str:start_date>/<str:end_date>/', views_production_api.productionBetween, name="productionBetweenApi"),

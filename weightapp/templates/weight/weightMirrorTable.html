@@ -1,0 +1,354 @@
+{% extends "base.html" %}
+{% load static %}
+{% load humanize %}
+{% load templatehelpers %}
+
+{% block css %}
+<style>
+  /* หน้า "สำรองข้อมูลชั่ง" : หน้าตาตามหน้า Weight Table */
+  .wm-card { border-radius: .75rem; }
+  .wm-section-title { font-size: .875rem; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--bs-secondary-color, #6c757d); margin-bottom: .5rem; }
+
+  /* สรุปต่อตาชั่ง */
+  .wm-stations { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .75rem; }
+  .wm-station { display: block; border: 1px solid var(--bs-border-color, #dee2e6); border-radius: .6rem; padding: .65rem .8rem; color: inherit; text-decoration: none; transition: border-color .15s, box-shadow .15s; }
+  .wm-station:hover { border-color: #435ebe; color: inherit; }
+  .wm-station.is-active { border-color: #435ebe; box-shadow: inset 3px 0 0 #435ebe; }
+  .wm-station .code { font-weight: 700; font-size: 1.05rem; }
+  .wm-station .count { font-size: 1.35rem; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .wm-station .meta { font-size: .8rem; color: var(--bs-secondary-color, #6c757d); line-height: 1.45; }
+  .wm-station .err { font-size: .78rem; color: #b02a37; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ตัวกรอง */
+  .wm-filter-card .card-body { padding: .75rem 1rem; }
+  .wm-filter .form-label { font-size: .85rem; font-weight: 600; margin-bottom: .15rem; }
+  .wm-filter .form-control, .wm-filter .form-select, .wm-filter .btn { font-size: .95rem; padding-top: .3rem; padding-bottom: .3rem; }
+
+  /* ตาราง */
+  .wm-count { display: inline-block; margin-left: .35rem; padding: .15rem .55rem; border-radius: 1rem; font-size: .85rem; font-weight: 600; background: rgba(13,110,253,.1); color: var(--bs-primary, #0d6efd); }
+  .wm-table-wrap { border: 1px solid var(--bs-border-color, #dee2e6); border-radius: .5rem; }
+  .wm-table { margin-bottom: 0; font-size: .95rem; }
+  .wm-table thead th { position: sticky; top: 0; z-index: 1; background: #f2f4f8; color: #475467; font-size: .85rem; font-weight: 600; white-space: nowrap; vertical-align: middle; padding: .65rem .6rem; }
+  .wm-table tbody td { vertical-align: middle; padding: .55rem .6rem; }
+  .wm-table tbody tr:nth-child(even) td { background: rgba(128,128,128,.035); }
+  .wm-table tbody tr:hover td { background: rgba(13,110,253,.06); }
+  .wm-table tbody tr:hover > td:first-child:not(.wm-empty) { box-shadow: inset 3px 0 0 #435ebe; }
+  .wm-table tbody tr.is-deleted td { color: var(--bs-secondary-color, #6c757d); text-decoration: line-through; text-decoration-color: rgba(176,42,55,.5); }
+  .wm-table tbody tr.is-deleted td.wm-keep { text-decoration: none; }
+  .wm-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .wm-table .nowrap { white-space: nowrap; }
+  .wm-table .wrap-md { min-width: 6rem; max-width: 14rem; }
+  .wm-table .net { font-weight: 700; }
+  .wm-table .sub { display: block; font-size: .8rem; color: var(--bs-secondary-color, #6c757d); }
+  .wm-empty { text-align: center; color: var(--bs-secondary-color, #6c757d); padding: 2.5rem 1rem !important; }
+  .wm-action { display: inline-block; min-width: 3.2rem; text-align: center; font-size: .78rem; font-weight: 600; padding: .15rem .45rem; border-radius: .375rem; }
+  .wm-action.I { background: #d1e7dd; color: #146c43; }
+  .wm-action.U { background: #cfe2ff; color: #084298; }
+  .wm-action.D { background: #f8d7da; color: #b02a37; }
+  .wm-foot { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; margin-top: .75rem; }
+  .wm-foot .pagination { margin: 0; flex-wrap: wrap; }
+
+  /* หน้าต่างรายละเอียด */
+  .wm-detail { font-size: .9rem; margin: 0; }
+  .wm-detail th { width: 40%; font-weight: 600; color: #475467; white-space: nowrap; }
+  .wm-detail td { word-break: break-word; }
+  .wm-detail th .key { display: block; font-size: .72rem; font-weight: 400; color: var(--bs-secondary-color, #98a2b3); }
+
+  html[data-bs-theme="dark"] .wm-table thead th { background: #2b2f3a; color: #c2c7d0; }
+</style>
+{% endblock %}
+
+{% block content %}
+<header class="mb-3">
+  <a href="#" class="burger-btn d-block d-xl-none">
+    <i class="bi bi-justify fs-3"></i>
+  </a>
+</header>
+
+<div class="page-heading">
+  <div class="page-title">
+    <div class="row">
+      <div class="col-12 col-md-6 order-md-1 order-last">
+        <h3>สำรองข้อมูลชั่ง</h3>
+        <p class="text-subtitle text-muted mb-0">สำเนารายการชั่งที่ตาชั่งส่งขึ้นมาตลอดวัน ไว้กู้ข้อมูลเครื่องตาชั่งที่เสีย ไม่ใช่รายการชั่งจริง</p>
+      </div>
+      <div class="col-12 col-md-6 order-md-2 order-first">
+        <nav aria-label="breadcrumb" class="breadcrumb-header float-start float-lg-end">
+          <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{% url 'home' %}">Dashboard</a></li>
+            <li class="breadcrumb-item"><a href="{% url 'weightTable' %}">Weight Table</a></li>
+            <li class="breadcrumb-item active" aria-current="page">สำรองข้อมูลชั่ง</li>
+          </ol>
+        </nav>
+      </div>
+    </div>
+  </div>
+
+  <section class="section">
+    {% if not global_enabled %}
+    <div class="alert alert-light-warning d-flex align-items-center gap-2 py-2">
+      <i class="fa-solid fa-circle-pause"></i>
+      <span>สวิตช์รวมการส่งสำเนาปิดอยู่ ตาชั่งทุกเครื่องจะยังไม่ส่งข้อมูลใหม่ เปิดได้ที่ admin : ตารางส่งสำเนาข้อมูลชั่ง (แถว *)</span>
+    </div>
+    {% endif %}
+
+    <!-- สรุปต่อตาชั่ง -->
+    <div class="card wm-card mb-3">
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <div class="wm-section-title mb-0"><i class="fa-solid fa-scale-balanced"></i> ตาชั่ง</div>
+          {% if f.station %}<a href="?{% if f.date_from %}date_from={{ f.date_from }}&{% endif %}{% if f.date_to %}date_to={{ f.date_to }}{% endif %}" class="small">แสดงทุกตาชั่ง</a>{% endif %}
+        </div>
+        {% if stations %}
+        <div class="wm-stations">
+          {% for s in stations %}
+          <a class="wm-station{% if f.station == s.station_code %} is-active{% endif %}" href="?station={{ s.station_code|urlencode }}" title="ดูเฉพาะ {{ s.station_code }}">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+              <span class="code">{{ s.station_code|default:"(ไม่ระบุ)" }}</span>
+              <span class="badge bg-light-{{ s.status_class }}">{{ s.status }}</span>
+            </div>
+            <div class="count">{{ s.total|intcomma }} <small class="fs-6 fw-normal text-muted">รายการ</small></div>
+            <div class="meta">
+              วันที่ชั่งล่าสุด {{ s.last_record|date:"d/m/Y"|default:"-" }}<br>
+              รับเข้าล่าสุด {{ s.last_received|date:"d/m/Y H:i"|default:"-" }}<br>
+              {% if s.interval %}กลุ่ม {{ s.tier }} · ส่งทุก {{ s.interval }} นาที{% if s.last_pending %} · ค้าง {{ s.last_pending|intcomma }}{% endif %}{% else %}ยังไม่มีในตารางส่งสำเนา{% endif %}
+              {% if s.deleted %}<br>ถูกลบที่ตาชั่ง {{ s.deleted|intcomma }} รายการ{% endif %}
+            </div>
+            {% if s.last_client_error %}<div class="err" title="{{ s.last_client_error }}"><i class="fa-solid fa-triangle-exclamation"></i> {{ s.last_client_error }}</div>{% endif %}
+          </a>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="text-muted small">ยังไม่มีตาชั่งของบริษัทนี้ส่งสำเนาขึ้นมา</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- ตัวกรอง -->
+    <div class="card wm-card wm-filter-card mb-3">
+      <div class="card-body">
+        <div class="wm-section-title"><i class="fas fa-filter"></i> ตัวกรอง</div>
+        <form method="get" class="row g-2 align-items-end wm-filter">
+          <div class="col-6 col-md-3 col-xl-2">
+            <label class="form-label" for="wm-station">ตาชั่ง</label>
+            <select id="wm-station" name="station" class="form-select">
+              <option value="">ทั้งหมด</option>
+              {% for s in stations %}<option value="{{ s.station_code }}"{% if f.station == s.station_code %} selected{% endif %}>{{ s.station_code }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-6 col-md-3 col-xl-2">
+            <label class="form-label" for="wm-from">วันที่ชั่ง ตั้งแต่</label>
+            <input id="wm-from" type="date" name="date_from" value="{{ f.date_from }}" class="form-control">
+          </div>
+          <div class="col-6 col-md-3 col-xl-2">
+            <label class="form-label" for="wm-to">ถึง</label>
+            <input id="wm-to" type="date" name="date_to" value="{{ f.date_to }}" class="form-control">
+          </div>
+          <div class="col-6 col-md-3 col-xl-2">
+            <label class="form-label" for="wm-q">ค้นหา</label>
+            <input id="wm-q" type="search" name="q" value="{{ f.q }}" class="form-control" placeholder="weight_id, เลขที่ชั่ง, ทะเบียน, ลูกค้า">
+          </div>
+          <div class="col-6 col-md-3 col-xl-1">
+            <label class="form-label" for="wm-action">การแก้ไข</label>
+            <select id="wm-action" name="action" class="form-select">
+              <option value="">ทั้งหมด</option>
+              {% for code, label in actions %}<option value="{{ code }}"{% if f.action == code %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-6 col-md-3 col-xl-1">
+            <label class="form-label" for="wm-deleted">ถูกลบ</label>
+            <select id="wm-deleted" name="deleted" class="form-select">
+              <option value="">แสดง</option>
+              <option value="hide"{% if f.deleted == 'hide' %} selected{% endif %}>ซ่อน</option>
+              <option value="only"{% if f.deleted == 'only' %} selected{% endif %}>เฉพาะที่ถูกลบ</option>
+            </select>
+          </div>
+          <div class="col-12 col-md-6 col-xl-2 d-flex gap-2">
+            <button type="submit" class="btn btn-primary flex-fill"><i class="fa-solid fa-magnifying-glass"></i> ค้นหา</button>
+            {% if has_filter %}<a href="{% url 'weightMirrorTable' %}" class="btn btn-light-secondary">ล้าง</a>{% endif %}
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ตาราง -->
+    <div class="card wm-card">
+      <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+          <div class="fw-semibold">สำเนารายการชั่ง <span class="wm-count">{{ page.paginator.count|intcomma }} รายการ</span></div>
+          <div class="small text-muted">เรียงจากรับเข้าล่าสุด · 1 แถว = รายการชั่ง 1 รายการ (ค่าล่าสุดที่ตาชั่งส่งมา)</div>
+        </div>
+
+        <div class="table-responsive wm-table-wrap">
+          <table class="table wm-table">
+            <thead>
+              <tr>
+                <th>ตาชั่ง</th>
+                <th>weight_id</th>
+                <th>เลขที่ชั่ง</th>
+                <th>วันที่ / เวลา</th>
+                <th>ทะเบียนรถ</th>
+                <th>ลูกค้า / หิน</th>
+                <th class="text-end">นน.เข้า</th>
+                <th class="text-end">นน.ออก</th>
+                <th class="text-end">นน.สุทธิ</th>
+                <th>ผู้ชั่ง</th>
+                <th class="text-center">การแก้ไข</th>
+                <th>รับเข้า</th>
+                <th class="text-center">ข้อมูล</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in rows %}
+              <tr class="{% if r.is_deleted %}is-deleted{% endif %}">
+                <td class="nowrap fw-semibold">{{ r.station_code }}</td>
+                <td class="nowrap">{{ r.row_id }}</td>
+                <td class="nowrap">{{ r.doc_id|default:"-" }}{% if r.is_cancel %} <span class="badge bg-light-danger">ยกเลิก</span>{% endif %}</td>
+                <td class="nowrap">{{ r.record_date|date:"d/m/Y"|default:"-" }}<span class="sub"><i class="fa-regular fa-clock"></i> {{ r.time_in|default:"-" }} – {{ r.time_out|default:"-" }}</span></td>
+                <td class="nowrap">{{ r.car|default:"-" }}</td>
+                <td class="wrap-md">{{ r.customer|default:"-" }}{% if r.stone %}<span class="sub">{{ r.stone }}</span>{% endif %}</td>
+                <td class="num">{{ r.weight_in|default_if_none:"-" }}</td>
+                <td class="num">{{ r.weight_out|default_if_none:"-" }}</td>
+                <td class="num net">{{ r.weight_total|default_if_none:"-" }}</td>
+                <td class="nowrap">{{ r.scale_name|default:"-" }}</td>
+                <td class="text-center wm-keep"><span class="wm-action {{ r.action }}" title="แก้ไขที่ตาชั่งครั้งที่ {{ r.rev }}">{% if r.is_deleted %}ถูกลบ{% else %}{{ r.action_label }}{% endif %}</span></td>
+                <td class="nowrap wm-keep">{{ r.received_at|date:"d/m/Y H:i:s" }}</td>
+                <td class="text-center wm-keep">
+                  <button type="button" class="btn btn-outline-secondary btn-sm nowrap" data-wm-id="{{ r.id }}"
+                          data-wm-title="{{ r.station_code }} · weight_id {{ r.row_id }}" title="ดูข้อมูลทั้งแถว">
+                    <i class="fa-solid fa-eye"></i> ดู
+                  </button>
+                </td>
+              </tr>
+              {% empty %}
+              <tr>
+                <td class="wm-empty" colspan="13">
+                  <i class="fa-regular fa-folder-open fs-3 d-block mb-2"></i>{% if has_filter %}ไม่พบสำเนาตามตัวกรองที่เลือก{% else %}ยังไม่มีสำเนาข้อมูลชั่งของบริษัทนี้{% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="wm-foot">
+          <div class="small text-muted">
+            {% if page.paginator.count %}แสดง {{ page.start_index|intcomma }}–{{ page.end_index|intcomma }} จาก {{ page.paginator.count|intcomma }} รายการ{% endif %}
+          </div>
+          {% if page.paginator.num_pages > 1 %}
+          <nav aria-label="หน้า">
+            <ul class="pagination pagination-sm">
+              {% if page.has_previous %}
+              <li class="page-item"><a class="page-link" href="{% my_url page.previous_page_number 'page' request.GET.urlencode %}" aria-label="ก่อนหน้า">&laquo;</a></li>
+              {% else %}
+              <li class="page-item disabled"><span class="page-link">&laquo;</span></li>
+              {% endif %}
+              {% for i in page.paginator.page_range %}
+                {% if page.number == i %}
+                <li class="page-item active" aria-current="page"><span class="page-link">{{ i }}</span></li>
+                {% elif i > page.number|add:'-4' and i < page.number|add:'4' %}
+                <li class="page-item"><a class="page-link" href="{% my_url i 'page' request.GET.urlencode %}">{{ i }}</a></li>
+                {% endif %}
+              {% endfor %}
+              {% if page.has_next %}
+              <li class="page-item"><a class="page-link" href="{% my_url page.next_page_number 'page' request.GET.urlencode %}" aria-label="ถัดไป">&raquo;</a></li>
+              {% else %}
+              <li class="page-item disabled"><span class="page-link">&raquo;</span></li>
+              {% endif %}
+            </ul>
+          </nav>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- หน้าต่างรายละเอียด : ข้อมูลทั้งแถวตามที่ตาชั่งส่งมา -->
+<div class="modal fade" id="wm-modal" tabindex="-1" aria-labelledby="wm-modal-title" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="wm-modal-title">ข้อมูลทั้งแถว</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+      </div>
+      <div class="modal-body">
+        <input type="search" class="form-control form-control-sm mb-2" id="wm-modal-filter" placeholder="ค้นหาชื่อช่องหรือข้อมูล">
+        <table class="table table-sm table-striped wm-detail"><tbody id="wm-modal-body"></tbody></table>
+      </div>
+    </div>
+  </div>
+</div>
+{{ payloads|json_script:"wm-payloads" }}
+{{ detail_fields|json_script:"wm-fields" }}
+
+<footer>
+  <div class="footer clearfix mb-0 text-muted">
+    <div class="float-start"><p>2023 &copy; Nitjanan</p></div>
+  </div>
+</footer>
+{% endblock %}
+
+{% block script %}
+<script>
+  (function () {
+    var payloads = JSON.parse(document.getElementById('wm-payloads').textContent);
+    var modalEl = document.getElementById('wm-modal');
+    var body = document.getElementById('wm-modal-body');
+    var filter = document.getElementById('wm-modal-filter');
+
+    // [คีย์ใน payload, ชื่อเรียกตามหน้า Weight Table] เรียงตามคอลัมน์ Weight Table (ดู DETAIL_FIELDS ใน views_weight_mirror_page.py)
+    var fields = JSON.parse(document.getElementById('wm-fields').textContent);
+    // ค่า true/false แสดงแบบหน้า Weight Table / export excel
+    var boolText = { is_cancel: 'ยกเลิก', is_s: 'ใช่' };
+
+    function show(key, v) {
+      if (v === null || v === undefined || v === '') return '-';
+      if (typeof v === 'boolean') return v ? (boolText[key] || 'ใช่') : '-';
+      // วันที่แสดง DD/MM/YYYY แบบหน้า Weight Table
+      if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return v.slice(8, 10) + '/' + v.slice(5, 7) + '/' + v.slice(0, 4);
+      return typeof v === 'object' ? JSON.stringify(v) : String(v);
+    }
+
+    function addRow(key, label, v) {
+      var tr = document.createElement('tr');
+      var th = document.createElement('th');
+      th.appendChild(document.createTextNode(label));
+      if (label !== key) {
+        var small = document.createElement('span'); small.className = 'key'; small.textContent = key;
+        th.appendChild(small);   // ชื่อคอลัมน์ในเครื่องตาชั่ง ไว้เทียบตอนกู้ข้อมูล
+      }
+      var td = document.createElement('td'); td.textContent = show(key, v);
+      tr.appendChild(th); tr.appendChild(td); body.appendChild(tr);
+    }
+
+    function render(p) {
+      body.textContent = '';
+      var used = {};
+      fields.forEach(function (f) {
+        if (!(f[0] in p)) return;
+        used[f[0]] = true;
+        addRow(f[0], f[1], p[f[0]]);
+      });
+      // คีย์ที่ไม่รู้จัก (ตาชั่งรุ่นใหม่เพิ่มคอลัมน์) : แสดงท้ายสุดด้วยชื่อเดิม
+      Object.keys(p).sort().forEach(function (k) { if (!used[k]) addRow(k, k, p[k]); });
+    }
+
+    document.querySelectorAll('[data-wm-id]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        render(payloads[btn.dataset.wmId] || {});
+        document.getElementById('wm-modal-title').textContent = btn.dataset.wmTitle;
+        filter.value = '';
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+      });
+    });
+
+    filter.addEventListener('input', function () {
+      var q = filter.value.trim().toLowerCase();
+      body.querySelectorAll('tr').forEach(function (tr) {
+        tr.style.display = !q || tr.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none';
+      });
+    });
+  })();
+</script>
+{% endblock %}

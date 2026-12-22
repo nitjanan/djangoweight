@@ -3,6 +3,7 @@ from weightapp import views
 from weightapp import views_company_map
 from weightapp import views_similar_base
 from weightapp import views_weight_mirror
+from weightapp import views_weight_mirror_page
 from weightapp import views_weight_range
 from weightapp import views_production_api
 from weightapp import views_tonnage_api
@@ -315,6 +316,8 @@ urlpatterns = [
       path('weightmirror/api/stations/', views_weight_mirror.weightMirrorStations, name="weightMirrorStations"),
       path('weightmirror/api/weight/', views_weight_mirror.weightMirrorWeightByIds, name="weightMirrorWeightByIds"),
       path('weightmirror/api/config/', views_weight_mirror.weightMirrorConfig, name="weightMirrorConfig"),
+      # หน้าเว็บดูสำเนาข้อมูลชั่ง (เฉพาะ superuser) ดู views_weight_mirror_page.py
+      path('weight/mirror/', views_weight_mirror_page.weightMirrorTable, name="weightMirrorTable"),
 
       # ข้อมูลปฏิบัติงานการผลิต ให้ fleet-dashboard ดึงไป ดู views_production_api.py
       path('production/api/between/<str:start_date>/<str:end_date>/', views_production_api.productionBetween, name="productionBetweenApi"),

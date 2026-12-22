@@ -244,6 +244,14 @@ def get_k2m_api_token():
 def get_api_delivery_order_3_30am(request):
     previous_day = date.today() - timedelta(days=1)
     result = insertDeliveryFromApiK2M(previous_day)
+
+    # ทยอยผูกใบส่งของเก่ากับใบสั่งขาย ; พังได้โดยไม่กระทบผลของเมื่อวานที่บันทึกไปแล้ว
+    from weightapp import sale_order_backfill
+    try:
+        result = f"{result}, {sale_order_backfill.backfill(previous_day)}"
+    except Exception:
+        logger.exception('sale order backfill failed')
+        result = f"{result}, Backfill=failed"
     return HttpResponse(result)
 
 # ======================================================================================================
@@ -273,6 +281,20 @@ def get_api_delivery_order_3_30am(request):
 # k2m ส่ง DO ของทุกเหมืองที่ใช้ "บริษัทที่ออกใบสั่งขาย" เดียวกันมาพร้อมกัน จึงต้องเรียกตาม aff_so แล้วแยกด้วย mine_code
 # ฝั่ง Windows ดู DeliveryOrderMine.cs (โค้ดเดียวกันทั้ง Blue และ Pink)
 # ======================================================================================================
+def k2m_mines_by_aff():
+    """{ aff_so.name: [BaseCompany.code, ...] } : company ที่ต้องส่งให้ k2m และเหมืองในสังกัด (ใช้เดาเหมืองตอน mine_code ว่าง)"""
+    mines_by_aff = defaultdict(list)
+    for code, aff_name in (
+        BaseCompany.objects
+        .filter(aff_so__isnull=False)
+        .exclude(aff_so__name='ALL')
+        .order_by('aff_so__id', 'id')
+        .values_list('code', 'aff_so__name')
+    ):
+        if code:
+            mines_by_aff[aff_name].append(code)
+    return mines_by_aff
+
 def insertDeliveryFromApiK2M(delivery_date):
     headers = {
         "Authorization": f"Bearer {get_k2m_api_token()}",
@@ -285,17 +307,7 @@ def insertDeliveryFromApiK2M(delivery_date):
     skip_count = 0
 
     # k2m company = BaseCompany.aff_so.name (บริษัทที่ออกใบสั่งขาย), k2m mine_code = BaseCompany.code -> DeliveryOrder.comp_code
-    # mines_by_aff: { aff_so.name: [BaseCompany.code, ...] } ใช้เดาเหมืองตอน mine_code ว่าง
-    mines_by_aff = defaultdict(list)
-    for code, aff_name in (
-        BaseCompany.objects
-        .filter(aff_so__isnull=False)
-        .exclude(aff_so__name='ALL')
-        .order_by('aff_so__id', 'id')
-        .values_list('code', 'aff_so__name')
-    ):
-        if code:
-            mines_by_aff[aff_name].append(code)
+    mines_by_aff = k2m_mines_by_aff()
 
     for company, aff_mines in mines_by_aff.items():
 

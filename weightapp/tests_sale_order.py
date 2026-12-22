@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 """ยอดตามใบสั่งขาย : sale_order.py, sale_order_backfill.py, views_sale_order.py"""
 import json
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 from django.test import TestCase
 
 from weightapp.models import (BaseAffiliatedCompany, BaseCompany, BaseWeightStation, DeliveryOrder,
-                              SaleOrderItem)
+                              SaleOrderBackfillDay, SaleOrderItem)
 from weightapp.sale_order import upsert_sale_item
 
 
@@ -146,3 +146,93 @@ class StationLinkTests(TestCase):
         do = self.weigh(sale_no='X' * 60, sale_qty='abc')
         self.assertIsNone(do.sale_order_item)
         self.assertEqual(do.qty_tot, Decimal('10.5'))
+
+
+class BackfillTests(K2MMixin, TestCase):
+    """ทยอยผูกใบเก่าในรอบ 03:30 ; YESTERDAY = วันที่รอบปกติดึงไปแล้ว"""
+
+    def setUp(self):
+        super().setUp()
+        self.yesterday = date.today() - timedelta(days=1)
+
+    def day(self, n):
+        """วันที่ก่อนเมื่อวาน n วัน"""
+        return self.yesterday - timedelta(days=n)
+
+    def old_do(self, day, doc_no=None, **extra):
+        values = {'doc_no': doc_no or f'DO-{day}', 'comp_code': 'MINE_A', 'delivery_date': day, 'status': 'open'}
+        values.update(extra)
+        return DeliveryOrder.objects.create(**values)
+
+    def run_backfill(self):
+        from weightapp.sale_order_backfill import backfill
+        self.k2m_days = []
+        return backfill(self.yesterday)
+
+    def test_link_day_only_sets_item(self):
+        from weightapp.sale_order_backfill import link_day
+        do = self.old_do(self.day(1), 'DO-1', customer_name='ชื่อเดิม', site_id='S9', qty=7)
+        self.k2m[self.day(1)] = [k2m_row(status='cancel')]
+        self.assertTrue(link_day(self.day(1)))
+        do.refresh_from_db()
+        self.assertEqual(do.sale_order_item.sale_item_id, '101')
+        self.assertEqual((do.customer_name, do.site_id, do.qty, do.status), ('ชื่อเดิม', 'S9', Decimal('7'), 'open'))
+
+    def test_link_day_does_not_create_do(self):
+        from weightapp.sale_order_backfill import link_day
+        self.k2m[self.day(1)] = [k2m_row()]
+        self.assertTrue(link_day(self.day(1)))
+        self.assertEqual((DeliveryOrder.objects.count(), SaleOrderItem.objects.count()), (0, 0))
+
+    def test_backfill_newest_seven_days(self):
+        for n in range(1, 11):
+            self.old_do(self.day(n))
+            self.k2m[self.day(n)] = [k2m_row(f'DO-{self.day(n)}')]
+        self.assertEqual(self.run_backfill(), 'BackfillDays=7, BackfillError=0')
+        self.assertEqual(self.k2m_days, [self.day(n) for n in range(1, 8)])
+        self.run_backfill()
+        self.assertEqual(self.k2m_days, [self.day(n) for n in range(8, 11)])
+        self.assertFalse(DeliveryOrder.objects.filter(sale_order_item=None).exists())
+
+    def test_backfill_skips_older_than_60_days(self):
+        today = date.today()
+        self.old_do(today - timedelta(days=60))
+        self.old_do(today - timedelta(days=61))
+        self.run_backfill()
+        self.assertEqual(self.k2m_days, [today - timedelta(days=60)])
+
+    def test_backfill_day_without_sale_fields_not_retried(self):
+        self.old_do(self.day(1), 'DO-1')
+        self.k2m[self.day(1)] = [k2m_row(sale=False)]
+        self.run_backfill()
+        self.assertEqual(self.k2m_days, [self.day(1)])
+        self.run_backfill()
+        self.assertEqual(self.k2m_days, [])
+
+    def test_backfill_failure_is_retried(self):
+        for n in (1, 2):
+            self.old_do(self.day(n), f'DO-{n}')
+            self.k2m[self.day(n)] = [k2m_row(f'DO-{n}')]
+        self.k2m_down = {self.day(1)}
+        self.assertEqual(self.run_backfill(), 'BackfillDays=0, BackfillError=1')
+        self.assertEqual(self.k2m_days, [self.day(1)])  # k2m ล่ม : หยุดรอบนี้ ไม่ไล่ดึงวันอื่นต่อ
+        self.assertEqual(SaleOrderBackfillDay.objects.count(), 0)
+        self.k2m_down = set()
+        self.assertEqual(self.run_backfill(), 'BackfillDays=2, BackfillError=0')
+
+    def test_330_view_runs_yesterday_then_backfill(self):
+        self.old_do(self.day(1), 'DO-OLD')
+        self.k2m = {self.yesterday: [k2m_row('DO-NEW')], self.day(1): [k2m_row('DO-OLD')]}
+        text = self.client.get('/get_api_delivery_order_3_30am/').content.decode()
+        self.assertIn('Insert=1', text)
+        self.assertIn('BackfillDays=1', text)
+        self.assertEqual(self.k2m_days, [self.yesterday, self.day(1)])
+
+    def test_330_view_survives_backfill_error(self):
+        self.k2m[self.yesterday] = [k2m_row('DO-NEW')]
+        with patch('weightapp.sale_order_backfill.backfill', side_effect=RuntimeError('boom')), \
+                self.assertLogs('weightapp.views', 'ERROR'):
+            response = self.client.get('/get_api_delivery_order_3_30am/')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('Insert=1', response.content.decode())
+        self.assertNotIn('boom', response.content.decode())

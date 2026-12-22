@@ -43,6 +43,24 @@ def interval_of(cfg):
     return TIER_INTERVAL_MIN.get(cfg.tier, TIER_INTERVAL_MIN['B'])
 
 
+def station_status(cfg, now):
+    """สถานะการส่งของตาชั่ง ใช้ทั้งหน้า admin และหน้าสำรองข้อมูลชั่ง (weight/mirror/)"""
+    if cfg.station_code == WeightMirrorStationConfig.GLOBAL:
+        return 'สวิตช์รวม'
+    if not cfg.enabled:
+        return 'ปิด'
+    if cfg.pause_until and cfg.pause_until > now:
+        return 'หยุดพัก'
+    if cfg.last_seen_at is None:
+        return 'ยังไม่เคยส่ง'
+    if cfg.last_client_error:
+        return 'มี error'
+    # ส่งเฉพาะตอนมีข้อมูล : เงียบนานในเวลางานอาจแค่ไม่มีรถชั่ง ใช้ดูประกอบกับ last_pending
+    if now - cfg.last_seen_at > timedelta(minutes=interval_of(cfg) * 6):
+        return 'เงียบ'
+    return 'ปกติ'
+
+
 def _hash_offset(station_code, interval_min):
     # ตาชั่งใหม่ที่ยังไม่ผ่านการคำนวณตอนกลางคืน : ได้วินาทีเลื่อนคงที่จากรหัสตาชั่ง
     return zlib.crc32(station_code.encode('utf-8')) % (interval_min * 60)

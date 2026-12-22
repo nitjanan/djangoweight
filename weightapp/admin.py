@@ -969,7 +969,8 @@ class WeightMirrorAdmin(admin.ModelAdmin):
 from datetime import datetime as _datetime, timedelta as _timedelta
 
 from weightapp.models import WeightMirrorStationConfig
-from weightapp.weight_mirror_schedule import interval_of as _mirror_interval_of, recompute as _mirror_recompute
+from weightapp.weight_mirror_schedule import (interval_of as _mirror_interval_of, recompute as _mirror_recompute,
+                                              station_status as _mirror_station_status)
 
 
 @admin.register(WeightMirrorStationConfig)
@@ -989,21 +990,7 @@ class WeightMirrorStationConfigAdmin(admin.ModelAdmin):
 
     @admin.display(description='สถานะ')
     def status_display(self, obj):
-        now = _datetime.now()
-        if obj.station_code == WeightMirrorStationConfig.GLOBAL:
-            return 'สวิตช์รวม'
-        if not obj.enabled:
-            return 'ปิด'
-        if obj.pause_until and obj.pause_until > now:
-            return 'หยุดพัก'
-        if obj.last_seen_at is None:
-            return 'ยังไม่เคยส่ง'
-        if obj.last_client_error:
-            return 'มี error'
-        # ส่งเฉพาะตอนมีข้อมูล : เงียบนานในเวลางานอาจแค่ไม่มีรถชั่ง ใช้ดูประกอบกับ last_pending
-        if now - obj.last_seen_at > _timedelta(minutes=_mirror_interval_of(obj) * 6):
-            return 'เงียบ'
-        return 'ปกติ'
+        return _mirror_station_status(obj, _datetime.now())
 
     @admin.action(description='เปิดส่งสำเนา')
     def enable_mirror(self, request, queryset):

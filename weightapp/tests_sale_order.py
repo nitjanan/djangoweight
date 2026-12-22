@@ -193,6 +193,27 @@ class BackfillTests(K2MMixin, TestCase):
         self.assertTrue(link_day(self.day(1)))
         self.assertEqual((DeliveryOrder.objects.count(), SaleOrderItem.objects.count()), (0, 0))
 
+    def test_link_day_mine_blank_or_changed_in_k2m(self):
+        """k2m ไม่ส่ง mine_code หรือส่งคนละเหมืองในสังกัดเดียวกัน : เลขที่ DO เดียวกันยังเป็นใบเดียวกัน"""
+        from weightapp.sale_order_backfill import link_day
+        BaseCompany.objects.get_or_create(code='MINE_X', defaults={'name': 'Mine X', 'aff_so': self.mine.aff_so})
+        blank = self.old_do(self.day(1), 'DO-1')
+        changed = self.old_do(self.day(1), 'DO-2')
+        self.k2m[self.day(1)] = [k2m_row('DO-1', mine_code=None), k2m_row('DO-2', mine_code='MINE_X')]
+        self.assertTrue(link_day(self.day(1)))
+        for do in (blank, changed):
+            do.refresh_from_db()
+            self.assertIsNotNone(do.sale_order_item, do.doc_no)
+            self.assertEqual(do.comp_code, 'MINE_A')
+
+    def test_link_day_ignores_other_affiliation(self):
+        from weightapp.sale_order_backfill import link_day
+        other = self.old_do(self.day(1), 'DO-1', comp_code='OTHER')
+        self.k2m[self.day(1)] = [k2m_row('DO-1', mine_code=None)]
+        self.assertTrue(link_day(self.day(1)))
+        other.refresh_from_db()
+        self.assertIsNone(other.sale_order_item)
+
     def test_backfill_newest_seven_days(self):
         for n in range(1, 11):
             self.old_do(self.day(n))

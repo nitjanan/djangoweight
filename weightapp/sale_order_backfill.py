@@ -30,7 +30,7 @@ def link_day(delivery_date):
 
     บริษัทที่ดึงไม่ได้ไม่กระทบบริษัทอื่น ; ดึงไม่ได้ทุกบริษัท throw K2MUnavailable
     """
-    from weightapp.views import get_k2m_api_token, get_k2m_api_url, k2m_mines_by_aff, resolve_k2m_mine_code
+    from weightapp.views import get_k2m_api_token, get_k2m_api_url, k2m_mines_by_aff
 
     url = get_k2m_api_url()
     headers = {'Authorization': f'Bearer {get_k2m_api_token()}', 'Accept': 'application/json'}
@@ -48,7 +48,7 @@ def link_day(delivery_date):
                 if not rows:
                     break
                 for row in rows:
-                    _link_row(row, delivery_date, resolve_k2m_mine_code(row.get('mine_code'), aff_mines))
+                    _link_row(row, delivery_date, aff_mines)
                 page += 1
         except Exception:
             logger.exception('link sale order items failed for %s %s', company, delivery_date)
@@ -58,11 +58,11 @@ def link_day(delivery_date):
     return failed == 0
 
 
-def _link_row(row, delivery_date, mine_code):
-    if not mine_code:
-        return
+def _link_row(row, delivery_date, aff_mines):
+    # หาด้วยเลขที่ DO ในทุกเหมืองของสังกัด ไม่ใช้ mine_code ของ k2m
+    # เพราะใบเก่ามี mine_code ว่าง หรือไม่ตรงกับเหมืองที่บันทึกไว้
     unlinked = DeliveryOrder.objects.filter(
-        doc_no=row.get('docNo'), comp_code=mine_code, delivery_date=delivery_date, sale_order_item=None)
+        doc_no=row.get('docNo'), comp_code__in=aff_mines, delivery_date=delivery_date, sale_order_item=None)
     if not unlinked.exists():
         return
     item = sale_item_from_k2m(row)

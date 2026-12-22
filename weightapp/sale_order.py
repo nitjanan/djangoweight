@@ -5,7 +5,9 @@
 """
 from decimal import Decimal, InvalidOperation
 
-from weightapp.models import SaleOrderItem
+from django.db.models import Prefetch
+
+from weightapp.models import DeliveryOrder, SaleOrderItem
 
 DETAIL_FIELDS = ('product_code', 'product_name', 'unit_name', 'customer_code', 'customer_name')
 _MAX_QTY = Decimal(10) ** 7  # sale_qty = numeric(10,3)
@@ -63,3 +65,50 @@ def sale_item_from_k2m(row):
         product_code=row.get('productCode'), product_name=row.get('productName'), unit_name=row.get('unitName'),
         customer_code=row.get('customerCode'), customer_name=row.get('customerName'),
     )
+
+
+def sale_order_summary(company_codes, date_from, date_to, customer_code='', sale_no=''):
+    """ยอดของ item ที่มีใบส่งของของ company_codes ในช่วงวันที่ (รวมวันแรกและวันสุดท้าย)
+
+    ช่วงวันที่และบริษัทใช้คัดว่าจะแสดง item ไหนเท่านั้น ยอดรวมใบส่งของทุกวันทุกเหมืองของ item นั้น
+    customer_code ตรงทั้งคำ, sale_no ค้นบางส่วน
+    """
+    in_range = DeliveryOrder.objects.filter(
+        comp_code__in=company_codes, delivery_date__range=(date_from, date_to), sale_order_item__isnull=False)
+    items = SaleOrderItem.objects.filter(id__in=in_range.values('sale_order_item'))
+    if customer_code:
+        items = items.filter(customer_code=customer_code)
+    if sale_no:
+        items = items.filter(sale_no__icontains=sale_no)
+
+    orders = DeliveryOrder.objects.order_by('delivery_date', 'doc_no')
+    items = items.order_by('sale_no', 'id').prefetch_related(Prefetch('delivery_orders', queryset=orders))
+    return [_item_summary(item) for item in items]
+
+
+def _item_summary(item):
+    orders = [{
+        'doc_no': do.doc_no,
+        'delivery_date': do.delivery_date,
+        'comp_code': do.comp_code,
+        'qty': do.qty,
+        'weighed': do.qty_tot or Decimal(0),
+        'status': do.status,
+    } for do in item.delivery_orders.all()]
+    weighed = sum((o['weighed'] for o in orders), Decimal(0))
+    return {
+        'id': item.id,
+        'sale_no': item.sale_no,
+        'sale_item_id': item.sale_item_id,
+        'customer_code': item.customer_code,
+        'customer_name': item.customer_name,
+        'product_code': item.product_code,
+        'product_name': item.product_name,
+        'unit_name': item.unit_name,
+        'sale_qty': item.sale_qty,
+        'weighed': weighed,
+        # ติดลบ = ชั่งเกินที่สั่ง ; ไม่รู้จำนวนที่สั่ง = ว่าง
+        'remaining': None if item.sale_qty is None else item.sale_qty - weighed,
+        'waiting': sum(1 for o in orders if o['status'] == 'open' and not o['weighed']),
+        'orders': orders,
+    }

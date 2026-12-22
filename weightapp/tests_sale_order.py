@@ -5,11 +5,13 @@ from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
+from django.contrib.auth.models import User
 from django.test import TestCase
+from rest_framework.test import APIClient
 
 from weightapp.models import (BaseAffiliatedCompany, BaseCompany, BaseWeightStation, DeliveryOrder,
                               SaleOrderBackfillDay, SaleOrderItem)
-from weightapp.sale_order import upsert_sale_item
+from weightapp.sale_order import sale_order_summary, upsert_sale_item
 
 
 class SaleItemUpsertTests(TestCase):
@@ -111,7 +113,7 @@ class K2MInsertLinkTests(K2MMixin, TestCase):
         self.assertIn('Error=0', result)
 
 
-class StationLinkTests(TestCase):
+class StationMixin:
 
     def setUp(self):
         company = BaseCompany.objects.create(name='Mine A', code='MINE_A')
@@ -129,6 +131,9 @@ class StationLinkTests(TestCase):
         response = self.client.post('/api/uc_weight_delivery/', json.dumps(payload), content_type='application/json')
         self.assertEqual(response.status_code, 200, response.content)
         return DeliveryOrder.objects.get()
+
+
+class StationLinkTests(StationMixin, TestCase):
 
     def test_station_payload_links_item(self):
         do = self.weigh()
@@ -236,3 +241,129 @@ class BackfillTests(K2MMixin, TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn('Insert=1', response.content.decode())
         self.assertNotIn('boom', response.content.decode())
+
+
+def make_do(item, doc_no, qty_tot=None, day=date(2026, 12, 10), comp='MINE_A', status='open', qty=100):
+    return DeliveryOrder.objects.create(doc_no=doc_no, comp_code=comp, delivery_date=day, status=status,
+                                        qty=qty, qty_tot=qty_tot, sale_order_item=item)
+
+
+class SummaryTests(TestCase):
+    FROM, TO = date(2026, 12, 1), date(2026, 12, 31)
+
+    def summary(self, comps=('MINE_A',), **kwargs):
+        return sale_order_summary(list(comps), kwargs.pop('date_from', self.FROM), kwargs.pop('date_to', self.TO),
+                                  **kwargs)
+
+    def item(self, sale_no='SO-001', item_id=101, qty=800, **kwargs):
+        return upsert_sale_item(sale_no, item_id, qty, unit_name='ตัน', **kwargs)
+
+    def test_totals_match_k2m_screen(self):
+        item = self.item()
+        make_do(item, 'DO-1', Decimal('200'))
+        make_do(item, 'DO-2', Decimal('146.89'))
+        make_do(item, 'DO-3')
+        row = self.summary()[0]
+        self.assertEqual(row['weighed'], Decimal('346.89'))
+        self.assertEqual(row['remaining'], Decimal('453.11'))
+        self.assertEqual(row['waiting'], 1)
+        self.assertEqual([o['doc_no'] for o in row['orders']], ['DO-1', 'DO-2', 'DO-3'])
+
+    def test_total_includes_other_days_and_mines(self):
+        item = self.item()
+        make_do(item, 'DO-1', 10)
+        make_do(item, 'DO-2', 20, day=date(2026, 10, 1))
+        make_do(item, 'DO-3', 30, comp='MINE_B')
+        rows = self.summary(date_from=date(2026, 12, 10), date_to=date(2026, 12, 10))
+        self.assertEqual([r['weighed'] for r in rows], [60])
+
+    def test_date_range_is_inclusive(self):
+        make_do(self.item(), 'DO-1', day=date(2026, 12, 10))
+        self.assertEqual(len(self.summary(date_from=date(2026, 12, 10), date_to=date(2026, 12, 10))), 1)
+        self.assertEqual(self.summary(date_from=date(2026, 12, 11)), [])
+        self.assertEqual(self.summary(date_to=date(2026, 12, 9)), [])
+
+    def test_item_of_other_company_hidden(self):
+        make_do(self.item(), 'DO-1', comp='MINE_B')
+        self.assertEqual(self.summary(), [])
+
+    def test_same_stone_rows_not_merged(self):
+        make_do(self.item(item_id=101, qty=500, product_code='01ST'), 'DO-1', 10)
+        make_do(self.item(item_id=105, qty=200, product_code='01ST'), 'DO-2', 20)
+        self.assertEqual([(r['sale_item_id'], r['weighed'], r['remaining']) for r in self.summary()],
+                         [('101', 10, 490), ('105', 20, 180)])
+
+    def test_over_weighed_is_negative(self):
+        make_do(self.item(qty=100), 'DO-1', 120)
+        self.assertEqual(self.summary()[0]['remaining'], -20)
+
+    def test_missing_sale_qty(self):
+        make_do(self.item(qty=None), 'DO-1', 120)
+        self.assertIsNone(self.summary()[0]['remaining'])
+
+    def test_cancelled_do_not_waiting(self):
+        item = self.item()
+        make_do(item, 'DO-1', status='cancel')
+        make_do(item, 'DO-2', 0)
+        self.assertEqual(self.summary()[0]['waiting'], 1)
+
+    def test_filters(self):
+        make_do(self.item('SO-001', customer_code='C01'), 'DO-1')
+        make_do(self.item('SO-002', customer_code='C011'), 'DO-2')
+        self.assertEqual([r['sale_no'] for r in self.summary(customer_code='C01')], ['SO-001'])
+        self.assertEqual([r['sale_no'] for r in self.summary(sale_no='002')], ['SO-002'])
+
+    def test_query_count_does_not_grow(self):
+        for n in range(3):
+            make_do(self.item(item_id=n), f'DO-{n}', 1)
+        with self.assertNumQueries(2):
+            self.assertEqual(len(self.summary()), 3)
+
+
+class SummaryFromWeighingTests(StationMixin, TestCase):
+    """ยอดจากการบันทึกชั่งจริงผ่าน uc_weight_delivery"""
+
+    def weighed(self):
+        return sale_order_summary(['MINE_A'], date(2026, 12, 22), date(2026, 12, 22))[0]['weighed']
+
+    def test_cancelled_weight_excluded(self):
+        self.weigh()
+        self.assertEqual(self.weighed(), Decimal('10.5'))
+        self.weigh(is_cancel=True)
+        self.assertEqual(self.weighed(), 0)
+
+    def test_unit_q_uses_weight_q(self):
+        self.weigh(unit_name='คิว')
+        self.assertEqual(self.weighed(), 7)
+
+
+class SummaryApiTests(TestCase):
+    URL = '/saleorder/summary/api/by/comp/'
+    PARAMS = {'comp_code': 'MINE_A', 'date_from': '2026-12-01', 'date_to': '2026-12-31'}
+
+    def setUp(self):
+        self.api = APIClient()
+        self.api.force_authenticate(User.objects.create_user('station'))
+
+    def test_api_requires_login(self):
+        self.assertEqual(APIClient().get(self.URL, self.PARAMS).status_code, 401)
+
+    def test_api_bad_params(self):
+        for bad in ({'comp_code': ''}, {'date_from': 'abc'}, {'date_from': '2026-02-30'}, {'date_to': ''},
+                    {'date_from': '2026-12-31', 'date_to': '2026-12-01'}):
+            self.assertEqual(self.api.get(self.URL, {**self.PARAMS, **bad}).status_code, 400, bad)
+
+    def test_api_result(self):
+        make_do(upsert_sale_item('SO-001', 101, 800, product_name='หิน 3/8'), 'DO-1', Decimal('346.89'))
+        row = self.api.get(self.URL, self.PARAMS).json()['results'][0]
+        self.assertEqual(row['sale_no'], 'SO-001')
+        self.assertEqual((row['weighed'], row['remaining']), (346.89, 453.11))
+        self.assertEqual(row['orders'][0]['delivery_date'], '2026-12-10')
+
+    def test_api_paginates(self):
+        for n in range(101):
+            make_do(upsert_sale_item(f'SO-{n:03}', n, 1), f'DO-{n}')
+        first = self.api.get(self.URL, self.PARAMS).json()
+        second = self.api.get(first['next']).json()
+        self.assertEqual((len(first['results']), len(second['results']), second['next']), (100, 1, None))
+        self.assertEqual(len({r['id'] for r in first['results'] + second['results']}), 101)

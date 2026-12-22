@@ -2,7 +2,7 @@ from django.contrib import admin
 from import_export.admin import ImportExportModelAdmin
 from import_export import fields, resources
 from import_export.widgets import ForeignKeyWidget, ManyToManyWidget
-from weightapp.models import BaseWeightType, BaseWeightStation, BaseVatType, BaseLineType, BaseLossType, BaseMill, BaseJobType, BaseCustomer, BaseStoneType, BaseTimeEstimate, BaseSite, BaseStoneColor, Weight, WeightHistory, BaseCarRegistration, BaseDriver, BaseScoop, BaseCarryType, BaseTransport, BaseCarTeam, BaseCar, BaseFertilizer, BaseCustomerSite, BaseCompany, BaseAffiliatedCompany,UserScale, BaseMachineType, BaseVisible, UserProfile, BaseSEC, SetWeightOY, ProductionGoal, Production, ProductionLossItem, StoneEstimate, StoneEstimateItem, SetCompStone, SetPatternCode, BaseStockSource, Stock, StockStone, StockStoneItem, SetLineMessaging, GasPrice, BaseMillSource, BaseSiteStore, BaseBusiness, PortStock, PortStockStone, PortStockStoneItem, BaseWeightRange, LoadingRate, LoadingRateLoc, LoadingRateItem, BaseAPI, DeliveryOrder, WeightDelivery, AppRelease, AppReleaseTargetStation, ClientUpdateLog, BaseCompanyMapBaseCustomer, BaseCompanyMapCustomerAlias, InternationalFreightRate, InternationalFreightRateFuelPrice, InternationalFreightRateTeam, CarryingweightRate
+from weightapp.models import BaseWeightType, BaseWeightStation, BaseVatType, BaseLineType, BaseLossType, BaseMill, BaseJobType, BaseCustomer, BaseStoneType, BaseTimeEstimate, BaseSite, BaseStoneColor, Weight, WeightHistory, BaseCarRegistration, BaseDriver, BaseScoop, BaseCarryType, BaseTransport, BaseCarTeam, BaseCar, BaseFertilizer, BaseCustomerSite, BaseCompany, BaseAffiliatedCompany,UserScale, BaseMachineType, BaseVisible, UserProfile, BaseSEC, SetWeightOY, ProductionGoal, Production, ProductionLossItem, StoneEstimate, StoneEstimateItem, SetCompStone, SetPatternCode, BaseStockSource, Stock, StockStone, StockStoneItem, SetLineMessaging, GasPrice, BaseMillSource, BaseSiteStore, BaseBusiness, PortStock, PortStockStone, PortStockStoneItem, BaseWeightRange, LoadingRate, LoadingRateLoc, LoadingRateItem, BaseAPI, DeliveryOrder, SaleOrderItem, WeightDelivery, AppRelease, AppReleaseTargetStation, ClientUpdateLog, BaseCompanyMapBaseCustomer, BaseCompanyMapCustomerAlias, InternationalFreightRate, InternationalFreightRateFuelPrice, InternationalFreightRateTeam, CarryingweightRate
 from weightapp.models import hash_password_sha1
 from django.forms import CheckboxSelectMultiple, MultipleChoiceField, widgets
 from django import forms
@@ -709,9 +709,14 @@ class BaseAPIAdmin(ImportExportModelAdmin):
 
 
 class DeliveryOrderAdmin(ImportExportModelAdmin):
+    raw_id_fields = ('sale_order_item',)
     search_fields = ['doc_no', 'comp_code', 'delivery_date', 'customer_code', 'customer_name', 'site_id', 'site_name']
     list_display = ['doc_no','comp_code','delivery_date','customer_code', 'customer_name', 'site_id', 'site_name', 'credit_type'] #แสดงรายการสินค้าในรูปแบบตาราง
     list_per_page = 20 #แสดงผล 20 รายการต่อ 1 หน้า
+
+class SaleOrderItemAdmin(admin.ModelAdmin):
+    list_display = ('sale_no', 'sale_item_id', 'product_code', 'product_name', 'sale_qty', 'unit_name', 'customer_name')
+    search_fields = ('sale_no', 'sale_item_id', 'customer_code', 'customer_name')
 
 class WeightDeliveryAdmin(ImportExportModelAdmin):
     search_fields = ['do_doc_no', 'comp_code', 'delivery_date']
@@ -774,6 +779,7 @@ admin.site.register(LoadingRateLoc, LoadingRateLocAdmin)
 admin.site.register(LoadingRateItem, LoadingRateItemAdmin)
 admin.site.register(BaseAPI, BaseAPIAdmin)
 admin.site.register(DeliveryOrder, DeliveryOrderAdmin)
+admin.site.register(SaleOrderItem, SaleOrderItemAdmin)
 admin.site.register(WeightDelivery, WeightDeliveryAdmin)
 
 class AppReleaseTargetStationFormSet(forms.BaseInlineFormSet):

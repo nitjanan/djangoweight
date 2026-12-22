@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% load static %}
+{% load humanize %}
+
+{% block css %}
+<style>
+  /* หน้า "ยอดตามใบสั่งขาย" : หน้าตาตามหน้า "สำรองข้อมูลชั่ง" */
+  .so-card { border-radius: .75rem; }
+  .so-section-title { font-size: .875rem; font-weight: 600; color: var(--bs-secondary-color, #6c757d); margin-bottom: .5rem; }
+  .so-filter .form-label { font-size: .85rem; font-weight: 600; margin-bottom: .15rem; }
+  .so-count { display: inline-block; margin-left: .35rem; padding: .15rem .55rem; border-radius: 1rem; font-size: .85rem; font-weight: 600; background: rgba(13,110,253,.1); color: var(--bs-primary, #0d6efd); }
+  .so-table-wrap { border: 1px solid var(--bs-border-color, #dee2e6); border-radius: .5rem; }
+  .so-table { margin-bottom: 0; font-size: .95rem; }
+  .so-table th, .so-table td { vertical-align: middle; padding: .55rem .6rem; }
+  .so-table thead th { background: #f2f4f8; color: #475467; font-size: .85rem; white-space: nowrap; }
+  .so-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .so-table .so-order th { background: rgba(67,94,190,.08); font-weight: 600; text-align: left; }
+  .so-table .so-order .customer { font-weight: 400; margin-left: .75rem; }
+  .so-table .so-do td { font-size: .88rem; color: var(--bs-secondary-color, #6c757d); border-bottom-style: dashed; }
+  .so-table .so-do td:first-child { padding-left: 2.6rem; }
+  .so-table .total { font-weight: 700; }
+  .so-table .over { color: #b02a37; }
+  .so-toggle { border: 0; background: none; padding: 0; color: inherit; text-align: left; }
+  .so-toggle .fa-chevron-right { width: 1rem; margin-right: .35rem; font-size: .75rem; transition: transform .15s; }
+  .so-toggle[aria-expanded="true"] .fa-chevron-right { transform: rotate(90deg); }
+  .so-toggle small { color: var(--bs-secondary-color, #6c757d); }
+  .so-empty { text-align: center; color: var(--bs-secondary-color, #6c757d); padding: 2.5rem 1rem !important; }
+  html[data-bs-theme="dark"] .so-table thead th { background: #2b2f3a; color: #c2c7d0; }
+  html[data-bs-theme="dark"] .so-table .over { color: #ea868f; }
+</style>
+{% endblock %}
+
+{% block content %}
+<header class="mb-3">
+  <a href="#" class="burger-btn d-block d-xl-none">
+    <i class="bi bi-justify fs-3"></i>
+  </a>
+</header>
+
+<div class="page-heading">
+  <div class="page-title">
+    <h3>ยอดตามใบสั่งขาย</h3>
+    <p class="text-subtitle text-muted">แสดงรายการที่มีใบส่งของในช่วงวันที่ที่เลือก ยอดชั่งแล้วรวมทุกวันและทุกเหมืองของรายการนั้น</p>
+  </div>
+
+  <section class="section">
+    <div class="card so-card mb-3">
+      <div class="card-body py-3">
+        <div class="so-section-title"><i class="fas fa-filter"></i> ตัวกรอง</div>
+        <form method="get" class="row g-2 align-items-end so-filter">
+          <div class="col-6 col-md-3 col-xl-2">
+            <label class="form-label" for="so-from">วันที่ส่ง ตั้งแต่</label>
+            <input id="so-from" type="date" name="date_from" value="{{ f.date_from|date:'Y-m-d' }}" class="form-control">
+          </div>
+          <div class="col-6 col-md-3 col-xl-2">
+            <label class="form-label" for="so-to">ถึง</label>
+            <input id="so-to" type="date" name="date_to" value="{{ f.date_to|date:'Y-m-d' }}" class="form-control">
+          </div>
+          <div class="col-12 col-md-6 col-xl-3">
+            <label class="form-label" for="so-customer">ลูกค้า</label>
+            <select id="so-customer" name="customer" class="form-select">
+              <option value="">ทั้งหมด</option>
+              {% for c in customers %}<option value="{{ c.customer_code }}"{% if f.customer == c.customer_code %} selected{% endif %}>{{ c.customer_code }} {{ c.customer_name|default:"" }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-12 col-md-6 col-xl-2">
+            <label class="form-label" for="so-no">เลขที่ใบสั่งขาย</label>
+            <input id="so-no" type="search" name="sale_no" value="{{ f.sale_no }}" class="form-control">
+          </div>
+          <div class="col-12 col-md-6 col-xl-3 d-flex gap-2">
+            <button type="submit" class="btn btn-primary flex-fill"><i class="fa-solid fa-magnifying-glass"></i> ค้นหา</button>
+            <a href="{% url 'exportExcelSaleOrderSummary' %}?{{ query }}" class="btn btn-success flex-fill"><i class="fa-solid fa-file-excel"></i> Excel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="card so-card">
+      <div class="card-body">
+        <div class="fw-semibold mb-2">ใบสั่งขาย <span class="so-count">{{ page.paginator.count|intcomma }} ใบ</span></div>
+        <div class="table-responsive so-table-wrap">
+          <table class="table so-table">
+            <thead>
+              <tr>
+                <th>ชนิดหิน / ใบส่งของ</th>
+                <th class="num">สั่ง</th>
+                <th class="num">ชั่งแล้ว</th>
+                <th class="num">คงเหลือ</th>
+                <th class="num">รอยอดชั่ง</th>
+                <th>หน่วย</th>
+              </tr>
+            </thead>
+            {% for order in orders %}
+            <tbody>
+              <tr class="so-order">
+                <th colspan="6" scope="rowgroup">{{ order.sale_no }}<span class="customer">{{ order.customer_code|default:"" }} {{ order.customer_name|default:"" }}</span></th>
+              </tr>
+            </tbody>
+            {% for item in order.items %}
+            <tbody>
+              <tr>
+                <td>
+                  <button type="button" class="so-toggle" aria-expanded="false" aria-controls="so-do-{{ item.id }}">
+                    <i class="fa-solid fa-chevron-right"></i>{{ item.product_name|default:item.product_code|default:"(ไม่ระบุชนิดหิน)" }}
+                    <small>{{ item.orders|length }} ใบส่งของ</small>
+                  </button>
+                </td>
+                <td class="num">{% if item.sale_qty is None %}-{% else %}{{ item.sale_qty|floatformat:2|intcomma }}{% endif %}</td>
+                <td class="num">{{ item.weighed|floatformat:2|intcomma }}</td>
+                <td class="num total{% if item.remaining is not None and item.remaining < 0 %} over{% endif %}">{% if item.remaining is None %}-{% else %}{{ item.remaining|floatformat:2|intcomma }}{% endif %}</td>
+                <td class="num">{% if item.waiting %}{{ item.waiting }} ใบ{% else %}-{% endif %}</td>
+                <td>{{ item.unit_name|default:"" }}</td>
+              </tr>
+            </tbody>
+            <tbody id="so-do-{{ item.id }}" hidden>
+              {% for do in item.orders %}
+              <tr class="so-do">
+                <td>{{ do.doc_no }} · {{ do.delivery_date|date:"d/m/Y" }} · {{ do.comp_code }}{% if do.status == 'cancel' %} <span class="badge bg-light-danger">ยกเลิก</span>{% endif %}</td>
+                <td class="num">{% if do.qty is None %}-{% else %}{{ do.qty|floatformat:2|intcomma }}{% endif %}</td>
+                <td class="num">{{ do.weighed|floatformat:2|intcomma }}</td>
+                <td colspan="3"></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+            {% endfor %}
+            {% empty %}
+            <tbody><tr><td colspan="6" class="so-empty">ไม่พบใบสั่งขายในช่วงวันที่นี้</td></tr></tbody>
+            {% endfor %}
+          </table>
+        </div>
+
+        {% if page.paginator.num_pages > 1 %}
+        <nav class="d-flex justify-content-between align-items-center mt-3" aria-label="เลือกหน้า">
+          {% if page.has_previous %}<a class="btn btn-light-secondary" href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page.previous_page_number }}">ก่อนหน้า</a>{% else %}<span></span>{% endif %}
+          <span class="small text-muted">หน้า {{ page.number }} / {{ page.paginator.num_pages }}</span>
+          {% if page.has_next %}<a class="btn btn-light-secondary" href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page.next_page_number }}">ถัดไป</a>{% else %}<span></span>{% endif %}
+        </nav>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block script %}
+<script>
+  document.querySelectorAll('.so-toggle').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var open = btn.getAttribute('aria-expanded') !== 'true';
+      btn.setAttribute('aria-expanded', open);
+      document.getElementById(btn.getAttribute('aria-controls')).hidden = !open;
+    });
+  });
+</script>
+{% endblock %}

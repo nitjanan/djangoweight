@@ -1,16 +1,19 @@
 # -*- coding: utf-8 -*-
 """ยอดตามใบสั่งขาย : sale_order.py, sale_order_backfill.py, views_sale_order.py"""
+import io
 import json
 from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from openpyxl import load_workbook
 from rest_framework.test import APIClient
 
-from weightapp.models import (BaseAffiliatedCompany, BaseCompany, BaseWeightStation, DeliveryOrder,
-                              SaleOrderBackfillDay, SaleOrderItem)
+from weightapp.models import (BaseAffiliatedCompany, BaseCompany, BaseVisible, BaseWeightStation,
+                              DeliveryOrder, SaleOrderBackfillDay, SaleOrderItem, UserProfile)
 from weightapp.sale_order import sale_order_summary, upsert_sale_item
 
 
@@ -367,3 +370,107 @@ class SummaryApiTests(TestCase):
         second = self.api.get(first['next']).json()
         self.assertEqual((len(first['results']), len(second['results']), second['next']), (100, 1, None))
         self.assertEqual(len({r['id'] for r in first['results'] + second['results']}), 101)
+
+
+# ไม่มี manifest ของ static ตอนเทส (เหมือนเทสหน้าอื่น)
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+class SummaryPageTests(TestCase):
+    RANGE = {'date_from': '2026-12-01', 'date_to': '2026-12-31'}
+
+    def setUp(self):
+        mines = [BaseCompany.objects.create(code=c, name=c) for c in ('MINE_A', 'MINE_B')]
+        self.user = User.objects.create_user('web', password='pw12345!')
+        profile = UserProfile.objects.create(user=self.user)
+        profile.company.add(*mines)
+        profile.visible.add(BaseVisible.objects.create(name='WeightTable', step=2))
+
+    def login(self, company='MINE_A'):
+        self.client.force_login(self.user)
+        session = self.client.session
+        session['company_code'] = company
+        session.save()
+
+    def get(self, **params):
+        response = self.client.get(reverse('saleOrderSummary'), {**self.RANGE, **params})
+        self.assertEqual(response.status_code, 200)
+        return response
+
+    def excel(self, **params):
+        response = self.client.get(reverse('exportExcelSaleOrderSummary'), {**self.RANGE, **params})
+        self.assertEqual(response.status_code, 200)
+        rows = list(load_workbook(io.BytesIO(response.content)).active.iter_rows(values_only=True))
+        head = rows.index(next(r for r in rows if r[0] == 'ใบสั่งขาย'))
+        return [dict(zip(rows[head], r)) for r in rows[head + 1:]]
+
+    def test_page_requires_login(self):
+        for name in ('saleOrderSummary', 'exportExcelSaleOrderSummary'):
+            response = self.client.get(reverse(name))
+            self.assertEqual(response.status_code, 302)
+            self.assertIn('login', response.url)
+
+    def test_page_shows_selected_company_only(self):
+        make_do(upsert_sale_item('SO-AAA', 1, 10), 'DO-1')
+        make_do(upsert_sale_item('SO-BBB', 2, 10), 'DO-2', comp='MINE_B')
+        self.login()
+        response = self.get()
+        self.assertContains(response, 'SO-AAA')
+        self.assertNotContains(response, 'SO-BBB')
+        self.login('ALL')
+        self.assertContains(self.get(), 'SO-BBB')
+
+    def test_page_and_api_same_totals(self):
+        item = upsert_sale_item('SO-001', 101, 800)
+        make_do(item, 'DO-1', Decimal('346.89'))
+        make_do(item, 'DO-2')
+        self.login()
+        page = self.get().context['orders'][0]['items'][0]
+        api = APIClient()
+        api.force_authenticate(self.user)
+        row = api.get(SummaryApiTests.URL, SummaryApiTests.PARAMS).json()['results'][0]
+        self.assertEqual([float(page[k]) for k in ('weighed', 'remaining', 'waiting')],
+                         [row[k] for k in ('weighed', 'remaining', 'waiting')])
+
+    def test_page_keeps_order_on_one_page(self):
+        for n in range(26):
+            for i in (1, 2):
+                make_do(upsert_sale_item(f'SO-{n:03}', i, 10), f'DO-{n}-{i}')
+        self.login()
+        orders = self.get().context['orders']
+        self.assertEqual((len(orders), sum(len(o['items']) for o in orders)), (25, 50))
+        self.assertEqual(len(self.get(page=2).context['orders']), 1)
+
+    def test_page_filters_customer_and_sale_no(self):
+        make_do(upsert_sale_item('SO-001', 1, 10, customer_code='C01', customer_name='ก'), 'DO-1')
+        make_do(upsert_sale_item('SO-002', 2, 10, customer_code='C02', customer_name='ข'), 'DO-2')
+        self.login()
+        response = self.get(customer='C02')
+        self.assertEqual([o['sale_no'] for o in response.context['orders']], ['SO-002'])
+        self.assertEqual([c['customer_code'] for c in response.context['customers']], ['C01', 'C02'])
+        self.assertEqual([o['sale_no'] for o in self.get(sale_no='001').context['orders']], ['SO-001'])
+
+    def test_page_bad_date_uses_default(self):
+        self.login()
+        f = self.get(date_from='abc', date_to='').context['f']
+        self.assertEqual((f['date_from'], f['date_to']), (date.today().replace(day=1), date.today()))
+
+    def test_page_empty_message(self):
+        self.login()
+        self.assertContains(self.get(), 'ไม่พบใบสั่งขายในช่วงวันที่นี้')
+
+    def test_excel_item_total_once(self):
+        item = upsert_sale_item('SO-001', 101, 500)
+        for n in range(3):
+            make_do(item, f'DO-{n}', 10)
+        self.login()
+        rows = self.excel()
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(sum(r['สั่ง'] or 0 for r in rows), 500)
+        self.assertEqual(sum(r['ชั่งแล้ว (รวม)'] or 0 for r in rows), 30)
+        self.assertEqual(sum(r['ชั่งแล้ว (ใบ)'] for r in rows), 30)
+
+    def test_excel_formula_text_is_text(self):
+        make_do(upsert_sale_item('SO-001', 101, 500, customer_name='=1+1'), 'DO-1')
+        self.login()
+        response = self.client.get(reverse('exportExcelSaleOrderSummary'), self.RANGE)
+        cells = [c for r in load_workbook(io.BytesIO(response.content)).active.iter_rows() for c in r if c.value == '=1+1']
+        self.assertEqual([c.data_type for c in cells], ['s'])

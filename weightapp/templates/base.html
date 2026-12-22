@@ -240,6 +240,12 @@
                       <span>Weight Table</span>
                     </a>
                   </li>
+                  <li class="sidebar-item {{saleOrderSummary_page}}">
+                    <a href="{% url 'saleOrderSummary' %}" class="sidebar-link">
+                      <i class="fa-solid fa-file-invoice"></i>
+                      <span>ยอดตามใบสั่งขาย</span>
+                    </a>
+                  </li>
                   {# สำรองข้อมูลชั่ง (สำเนาจากตาชั่ง) : เห็นเฉพาะ superuser ดู views_weight_mirror_page.py #}
                   {% if request.user.is_superuser %}
                   <li class="sidebar-item {{weightMirror_page}}">

@@ -67,15 +67,20 @@ def sale_item_from_k2m(row):
     )
 
 
+def sale_items_in_range(company_codes, date_from, date_to):
+    """item ที่มีใบส่งของของ company_codes ในช่วงวันที่ (รวมวันแรกและวันสุดท้าย)"""
+    in_range = DeliveryOrder.objects.filter(
+        comp_code__in=company_codes, delivery_date__range=(date_from, date_to), sale_order_item__isnull=False)
+    return SaleOrderItem.objects.filter(id__in=in_range.values('sale_order_item'))
+
+
 def sale_order_summary(company_codes, date_from, date_to, customer_code='', sale_no=''):
     """ยอดของ item ที่มีใบส่งของของ company_codes ในช่วงวันที่ (รวมวันแรกและวันสุดท้าย)
 
     ช่วงวันที่และบริษัทใช้คัดว่าจะแสดง item ไหนเท่านั้น ยอดรวมใบส่งของทุกวันทุกเหมืองของ item นั้น
     customer_code ตรงทั้งคำ, sale_no ค้นบางส่วน
     """
-    in_range = DeliveryOrder.objects.filter(
-        comp_code__in=company_codes, delivery_date__range=(date_from, date_to), sale_order_item__isnull=False)
-    items = SaleOrderItem.objects.filter(id__in=in_range.values('sale_order_item'))
+    items = sale_items_in_range(company_codes, date_from, date_to)
     if customer_code:
         items = items.filter(customer_code=customer_code)
     if sale_no:

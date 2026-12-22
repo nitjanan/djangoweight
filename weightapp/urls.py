@@ -297,6 +297,8 @@ urlpatterns = [
      path('deliveryorder/api/by/comp/', views.deliveryOrderByComp, name="deliveryOrderByComp"),
      # ยอดตามใบสั่งขาย สำหรับรายงานในโปรแกรมตาชั่ง ดู views_sale_order.py
      path('saleorder/summary/api/by/comp/', views_sale_order.saleOrderSummaryByComp, name="saleOrderSummaryByComp"),
+     path('saleorder/summary/', views_sale_order.saleOrderSummary, name="saleOrderSummary"),
+     path('saleorder/summary/excel/', views_sale_order.exportExcelSaleOrderSummary, name="exportExcelSaleOrderSummary"),
      path('company/aff/api/by/comp/', views.companyAffByComp, name="companyAffByComp"),
 
       path(

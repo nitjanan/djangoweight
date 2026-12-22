@@ -11,6 +11,7 @@ from django.views.decorators.cache import cache_control
 from django.contrib.auth.forms import AuthenticationForm
 from django.core.paginator import Paginator
 from weightapp import xlsx_field_guide, xlsx_template
+from weightapp.sale_order import sale_item_from_k2m, upsert_sale_item
 from weightapp.views_similar_base import similarBaseContext
 from weightapp.views_base_usage import weightUsageContext
 from weightapp.base_view_mode import blockSaveInViewMode
@@ -266,6 +267,8 @@ def get_api_delivery_order_3_30am(request):
 #  ประเภทการส่ง               | deliveryType             | (ไม่เก็บ)                                 | delivery_order.delivery_type
 #  การจ่าย                   | creditType ("cash" = เงินสด, "credit-day" = เงินเชื่อ) | DeliveryOrder.credit_type | delivery_order.credit_type
 #                           |                          | ระหว่างวันได้จากตาชั่งส่งมากับ uc_weight_delivery |
+#  ใบสั่งขาย                  | saleNo / saleItemId / saleQty | DeliveryOrder.sale_order_item -> SaleOrderItem | delivery_order.sale_no / sale_item_id / sale_qty
+#                           |                          | ระหว่างวันได้จากตาชั่งส่งมากับ uc_weight_delivery | (ไว้ส่งต่อเท่านั้น ยอดรวมคำนวณที่ Django)
 # ------------------------------------------------------------------------------------------------------
 # k2m ส่ง DO ของทุกเหมืองที่ใช้ "บริษัทที่ออกใบสั่งขาย" เดียวกันมาพร้อมกัน จึงต้องเรียกตาม aff_so แล้วแยกด้วย mine_code
 # ฝั่ง Windows ดู DeliveryOrderMine.cs (โค้ดเดียวกันทั้ง Blue และ Pink)
@@ -353,6 +356,7 @@ def insertDeliveryFromApiK2M(delivery_date):
                         existing_do.note = row.get("note")
                         existing_do.unit_name = row.get("unitName")
                         existing_do.credit_type = (row.get("creditType") or "").strip() or existing_do.credit_type
+                        existing_do.sale_order_item = sale_item_from_k2m(row) or existing_do.sale_order_item
                         existing_do.save()
                         update_count += 1
                     else:
@@ -388,7 +392,8 @@ def insertDeliveryFromApiK2M(delivery_date):
                             note=row.get("note"),
                             status=status,
                             unit_name=row.get("unitName"),
-                            credit_type=(row.get("creditType") or "").strip() or None
+                            credit_type=(row.get("creditType") or "").strip() or None,
+                            sale_order_item=sale_item_from_k2m(row)
                         )
                         insert_count += 1
 
@@ -10460,6 +10465,18 @@ def uc_weight_delivery(request):
             if 'comp_code' not in data or not data['comp_code']:
                 data = {**data, 'comp_code': comp_code}
             uc_delivery_order(data) #คำนวน delivery_order ทั้งหมดตามสาขาบริษัท
+
+            # ผูกใบส่งของของวันนี้กับใบสั่งขาย (k2m รอบ 03:30 ดึงเฉพาะของเมื่อวาน)
+            # ตาชั่งเวอร์ชันเก่าไม่ส่ง sale_no / sale_item_id มา ให้คงการผูกเดิม
+            sale_item = upsert_sale_item(
+                data.get('sale_no'), data.get('sale_item_id'), data.get('sale_qty'),
+                product_code=data.get('product_code'), product_name=data.get('product_name'),
+                unit_name=data.get('unit_name'),
+                customer_code=data.get('customer_code'), customer_name=data.get('customer_name'),
+            )
+            if sale_item:
+                DeliveryOrder.objects.filter(id=delivery_order.id).update(
+                    sale_order_item=sale_item, v_stamp=django_timezone.now())
 
             # รายการถูกย้ายออกจาก DO เดิม -> คำนวณ DO เดิมใหม่ (ค่า car_company/car_customer/qty/status เดิมจะถูกคงไว้)
             if previous and (

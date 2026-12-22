@@ -8,7 +8,7 @@ import logging
 from datetime import date, timedelta
 
 import requests
-from django.db.models import Min
+from django.db.models import Min, Q
 from django.utils import timezone
 
 from weightapp.models import DeliveryOrder, SaleOrderBackfillDay
@@ -18,31 +18,44 @@ logger = logging.getLogger(__name__)
 
 MAX_DAYS_PER_RUN = 7
 DAYS_BEFORE_START = 60
+MAX_TRIES = 3  # บางบริษัทดึงไม่ได้ซ้ำ ๆ : เลิกลองวันนั้น ไม่ให้กินโควตาของวันอื่นตลอดไป
+
+
+class K2MUnavailable(Exception):
+    """ดึงไม่ได้เลยสักบริษัท"""
 
 
 def link_day(delivery_date):
-    """ผูกใบที่ยังไม่ผูกของวันนั้น ; True เมื่อดึง k2m ครบทุกหน้าทุกบริษัท"""
+    """ผูกใบที่ยังไม่ผูกของวันนั้น ; True เมื่อดึง k2m ครบทุกหน้าทุกบริษัท
+
+    บริษัทที่ดึงไม่ได้ไม่กระทบบริษัทอื่น ; ดึงไม่ได้ทุกบริษัท throw K2MUnavailable
+    """
     from weightapp.views import get_k2m_api_token, get_k2m_api_url, k2m_mines_by_aff, resolve_k2m_mine_code
 
-    try:
-        url = get_k2m_api_url()
-        headers = {'Authorization': f'Bearer {get_k2m_api_token()}', 'Accept': 'application/json'}
-        for company, aff_mines in k2m_mines_by_aff().items():
+    url = get_k2m_api_url()
+    headers = {'Authorization': f'Bearer {get_k2m_api_token()}', 'Accept': 'application/json'}
+    companies = k2m_mines_by_aff()
+    failed = 0
+    for company, aff_mines in companies.items():
+        try:
             page = 1
             while True:
                 response = requests.get(url, headers=headers, timeout=30, params={
                     'company': company, 'deliveryDate': delivery_date.strftime('%Y-%m-%d'), 'page': page})
                 response.raise_for_status()
-                rows = response.json().get('data', [])
+                # ไม่มี data = k2m ตอบ error มาด้วย HTTP 200 : ให้ throw ไม่ใช่นับว่าไม่มีข้อมูล
+                rows = response.json()['data']
                 if not rows:
                     break
                 for row in rows:
                     _link_row(row, delivery_date, resolve_k2m_mine_code(row.get('mine_code'), aff_mines))
                 page += 1
-    except Exception:
-        logger.exception('link sale order items failed for %s', delivery_date)
-        return False
-    return True
+        except Exception:
+            logger.exception('link sale order items failed for %s %s', company, delivery_date)
+            failed += 1
+    if companies and failed == len(companies):
+        raise K2MUnavailable()
+    return failed == 0
 
 
 def _link_row(row, delivery_date, mine_code):
@@ -58,7 +71,7 @@ def _link_row(row, delivery_date, mine_code):
 
 
 def _start_date():
-    """วันที่เริ่มใช้ = วันที่ผูกวันแรกสำเร็จ"""
+    """วันที่เริ่มใช้ = วันแรกที่ดึง k2m มาผูกได้"""
     first = SaleOrderBackfillDay.objects.aggregate(first=Min('created_at'))['first']
     if first is None:
         return date.today()
@@ -71,14 +84,24 @@ def backfill(previous_day):
         DeliveryOrder.objects
         .filter(sale_order_item=None, delivery_date__lt=previous_day,
                 delivery_date__gte=_start_date() - timedelta(days=DAYS_BEFORE_START))
-        .exclude(delivery_date__in=SaleOrderBackfillDay.objects.values('delivery_date'))
+        .exclude(delivery_date__in=SaleOrderBackfillDay.objects
+                 .filter(Q(is_done=True) | Q(tries__gte=MAX_TRIES)).values('delivery_date'))
         .order_by('-delivery_date').values_list('delivery_date', flat=True).distinct()[:MAX_DAYS_PER_RUN]
     )
-    done = 0
+    done = errors = 0
     for day in days:
-        if not link_day(day):
-            # k2m น่าจะล่ม : ไม่จำวันนี้ว่าเสร็จ รอบถัดไปจะลองใหม่
-            return f'BackfillDays={done}, BackfillError=1'
-        SaleOrderBackfillDay.objects.get_or_create(delivery_date=day)
-        done += 1
-    return f'BackfillDays={done}, BackfillError=0'
+        try:
+            complete = link_day(day)
+        except K2MUnavailable:
+            # k2m น่าจะล่ม : หยุดรอบนี้ ไม่นับเป็นการลองของวันนั้น รอบถัดไปทำต่อ
+            errors += 1
+            break
+        record, _ = SaleOrderBackfillDay.objects.get_or_create(delivery_date=day)
+        record.is_done = complete
+        record.tries += 1
+        record.save()
+        if complete:
+            done += 1
+        else:
+            errors += 1
+    return f'BackfillDays={done}, BackfillError={errors}'

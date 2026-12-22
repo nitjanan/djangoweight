@@ -69,6 +69,7 @@ class K2MMixin:
         self.mine = BaseCompany.objects.create(name='Mine A', code='MINE_A', aff_so=aff)
         BaseCompany.objects.create(name='Mine B', code='MINE_B', aff_so=aff)
         self.k2m, self.k2m_down, self.k2m_days = {}, set(), []
+        self.k2m_bad_companies = set()
         for target, kwargs in (('requests.get', {'side_effect': self._get}),
                                ('get_k2m_api_url', {'return_value': 'http://k2m.test'}),
                                ('get_k2m_api_token', {'return_value': 'x'})):
@@ -80,7 +81,7 @@ class K2MMixin:
         day = date.fromisoformat(params['deliveryDate'])
         if params['page'] == 1:
             self.k2m_days.append(day)
-        if day in self.k2m_down:
+        if day in self.k2m_down or params['company'] in self.k2m_bad_companies:
             raise ConnectionError('k2m down')
         response = MagicMock()
         response.json.return_value = {'data': self.k2m.get(day, []) if params['page'] == 1 else []}
@@ -228,6 +229,32 @@ class BackfillTests(K2MMixin, TestCase):
         self.k2m_down = set()
         self.assertEqual(self.run_backfill(), 'BackfillDays=2, BackfillError=0')
 
+    def test_one_bad_company_does_not_block_others(self):
+        bad = BaseAffiliatedCompany.objects.create(name='AAA_BAD')
+        BaseCompany.objects.create(name='Bad', code='BAD', aff_so=bad)
+        # เรียกบริษัทที่เสียก่อนเสมอ : สังกัดเรียงตาม id จึงให้สังกัดดีมาทีหลัง
+        good = BaseAffiliatedCompany.objects.create(name='GOOD')
+        BaseCompany.objects.filter(code__in=('MINE_A', 'MINE_B')).update(aff_so=good)
+        self.k2m_bad_companies = {'AAA_BAD'}
+        for n in range(1, 10):
+            self.old_do(self.day(n), f'DO-{n}')
+            self.k2m[self.day(n)] = [k2m_row(f'DO-{n}')]
+        for _night in range(6):
+            self.run_backfill()
+        self.assertFalse(DeliveryOrder.objects.filter(sale_order_item=None).exists())
+        # วันที่ผูกไม่ครบเลิกลองหลัง 3 ครั้ง ไม่กินโควตาของวันอื่นตลอดไป
+        self.assertEqual(self.run_backfill(), 'BackfillDays=0, BackfillError=0')
+
+    def test_response_without_data_is_retried(self):
+        from weightapp.sale_order_backfill import backfill
+        self.old_do(self.day(1), 'DO-1')
+        response = MagicMock()
+        response.json.return_value = {'error': 'token expired'}
+        with patch('weightapp.sale_order_backfill.requests.get', return_value=response):
+            backfill(self.yesterday)
+        self.k2m[self.day(1)] = [k2m_row()]
+        self.assertEqual(self.run_backfill(), 'BackfillDays=1, BackfillError=0')
+
     def test_330_view_runs_yesterday_then_backfill(self):
         self.old_do(self.day(1), 'DO-OLD')
         self.k2m = {self.yesterday: [k2m_row('DO-NEW')], self.day(1): [k2m_row('DO-OLD')]}
@@ -249,6 +276,19 @@ class BackfillTests(K2MMixin, TestCase):
 def make_do(item, doc_no, qty_tot=None, day=date(2026, 12, 10), comp='MINE_A', status='open', qty=100):
     return DeliveryOrder.objects.create(doc_no=doc_no, comp_code=comp, delivery_date=day, status=status,
                                         qty=qty, qty_tot=qty_tot, sale_order_item=item)
+
+
+class LinkFailureTests(StationMixin, TestCase):
+
+    def test_qty_rounding_over_column_size(self):
+        self.assertIsNone(upsert_sale_item('SO-1', 1, '9999999.9996').sale_qty)
+
+    def test_link_error_does_not_block_weighing(self):
+        with patch('weightapp.views.upsert_sale_item', side_effect=RuntimeError('boom')), \
+                self.assertLogs('weightapp.views', 'ERROR'):
+            do = self.weigh()
+        self.assertEqual(do.qty_tot, Decimal('10.5'))
+        self.assertIsNone(do.sale_order_item)
 
 
 class SummaryTests(TestCase):
@@ -447,6 +487,32 @@ class SummaryPageTests(TestCase):
         self.assertEqual([o['sale_no'] for o in response.context['orders']], ['SO-002'])
         self.assertEqual([c['customer_code'] for c in response.context['customers']], ['C01', 'C02'])
         self.assertEqual([o['sale_no'] for o in self.get(sale_no='001').context['orders']], ['SO-001'])
+
+    def test_page_shows_selected_customer_without_orders(self):
+        make_do(upsert_sale_item('SO-001', 1, 10, customer_code='C01', customer_name='ก'), 'DO-1')
+        self.login()
+        self.assertContains(self.get(customer='C99'), '<option value="C99" selected>C99 </option>', html=True)
+        self.assertEqual(self.get(customer='C01').content.decode().count('value="C01"'), 1)
+
+    def test_page_and_excel_warn_about_unlinked_orders(self):
+        self.login()
+        note = 'ใบส่งของเก่าที่ยังไม่ผูกกับใบสั่งขายไม่ถูกนับ'
+        self.assertContains(self.get(), note)
+        response = self.client.get(reverse('exportExcelSaleOrderSummary'), self.RANGE)
+        self.assertIn(note, load_workbook(io.BytesIO(response.content)).active['A2'].value)
+
+    def test_excel_time_is_linear(self):
+        """เดิมไล่หาแถวสุดท้ายใหม่ทุกแถว : 2,000 แถวอ่าน cell หลายล้านครั้ง"""
+        from openpyxl.worksheet.worksheet import Worksheet
+        item = upsert_sale_item('SO-001', 101, 500)
+        for n in range(20):
+            make_do(item, f'DO-{n}', 10)
+        self.login()
+        calls = []
+        original = Worksheet.max_row.fget
+        with patch.object(Worksheet, 'max_row', property(lambda ws: calls.append(1) or original(ws))):
+            self.client.get(reverse('exportExcelSaleOrderSummary'), self.RANGE)
+        self.assertLess(len(calls), 20)
 
     def test_page_bad_date_uses_default(self):
         self.login()

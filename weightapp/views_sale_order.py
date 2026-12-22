@@ -23,6 +23,9 @@ from weightapp.views import SmallResultsSetPagination, findCompanyIn
 
 PAGE_SIZE = 25  # ใบสั่งขายต่อหน้า
 
+TOTAL_NOTE = ('ยอดชั่งแล้วรวมทุกวันและทุกเหมืองของรายการนั้น '
+              'ใบส่งของเก่าที่ยังไม่ผูกกับใบสั่งขายไม่ถูกนับ คงเหลือของใบสั่งขายเก่าจึงอาจสูงกว่าจริง')
+
 EXCEL_COLUMNS = (
     # (หัวคอลัมน์, ความกว้าง)
     ('ใบสั่งขาย', 18), ('ลูกค้า', 34), ('รหัสหิน', 10), ('ชนิดหิน', 24), ('หน่วย', 8), ('สั่ง', 13),
@@ -91,9 +94,12 @@ def saleOrderSummary(request):
         orders.append({'sale_no': sale_no, 'customer_code': items[0]['customer_code'],
                        'customer_name': items[0]['customer_name'], 'items': items})
     page = Paginator(orders, PAGE_SIZE).get_page(request.GET.get('page'))
-    customers = (sale_items_in_range(codes, f['date_from'], f['date_to'])
+    customers = list(sale_items_in_range(codes, f['date_from'], f['date_to'])
                  .exclude(customer_code=None).order_by('customer_code')
                  .values('customer_code', 'customer_name').distinct())
+    # ลูกค้าที่เลือกไม่มีใบในช่วงนี้ : ยังต้องเห็นว่ากำลังกรองอยู่
+    if f['customer'] and all(c['customer_code'] != f['customer'] for c in customers):
+        customers.insert(0, {'customer_code': f['customer'], 'customer_name': ''})
     query = request.GET.copy()
     query.pop('page', None)
 
@@ -102,6 +108,7 @@ def saleOrderSummary(request):
         'orders': page.object_list,
         'customers': customers,
         'f': f,
+        'total_note': TOTAL_NOTE,
         'query': query.urlencode(),
         'saleOrderSummary_page': 'active',
         active: 'active',
@@ -122,7 +129,7 @@ def exportExcelSaleOrderSummary(request):
     sheet.title = 'ยอดตามใบสั่งขาย'
     sheet['A1'] = f"ยอดตามใบสั่งขาย วันที่ส่ง {f['date_from']:%d/%m/%Y} - {f['date_to']:%d/%m/%Y}"
     sheet['A1'].font = Font(bold=True, size=14)
-    sheet['A2'] = 'ยอดชั่งแล้วรวมทุกวันและทุกเหมืองของรายการนั้น'
+    sheet['A2'] = TOTAL_NOTE
     sheet.append([title for title, _width in EXCEL_COLUMNS])
     for cell, (_title, width) in zip(sheet[3], EXCEL_COLUMNS):
         cell.font = Font(bold=True)
@@ -131,6 +138,7 @@ def exportExcelSaleOrderSummary(request):
         sheet.column_dimensions[cell.column_letter].width = width
     sheet.freeze_panes = 'A4'
 
+    row = 3
     for item in _summary(codes, f):
         customer = ' '.join(filter(None, (item['customer_code'], item['customer_name'])))
         for i, do in enumerate(item['orders']):
@@ -138,7 +146,9 @@ def exportExcelSaleOrderSummary(request):
             sheet.append([item['sale_no'], customer, item['product_code'], item['product_name'], item['unit_name'],
                           *totals, do['doc_no'], do['delivery_date'], do['comp_code'], do['qty'], do['weighed'],
                           do['status']])
-            for cell in sheet[sheet.max_row]:
+            row += 1  # ไม่ใช้ sheet.max_row : ไล่ทุก cell ทุกครั้ง ไฟล์ใหญ่จะช้ามาก
+            for column in range(1, len(EXCEL_COLUMNS) + 1):
+                cell = sheet.cell(row=row, column=column)
                 if isinstance(cell.value, str):
                     cell.data_type = 's'  # ข้อความที่ขึ้นต้นด้วย = ต้องไม่กลายเป็นสูตร
                 elif cell.column in (6, 7, 8, 13, 14):

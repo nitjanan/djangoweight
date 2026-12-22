@@ -10480,15 +10480,20 @@ def uc_weight_delivery(request):
 
             # ผูกใบส่งของของวันนี้กับใบสั่งขาย (k2m รอบ 03:30 ดึงเฉพาะของเมื่อวาน)
             # ตาชั่งเวอร์ชันเก่าไม่ส่ง sale_no / sale_item_id มา ให้คงการผูกเดิม
-            sale_item = upsert_sale_item(
-                data.get('sale_no'), data.get('sale_item_id'), data.get('sale_qty'),
-                product_code=data.get('product_code'), product_name=data.get('product_name'),
-                unit_name=data.get('unit_name'),
-                customer_code=data.get('customer_code'), customer_name=data.get('customer_name'),
-            )
-            if sale_item:
-                DeliveryOrder.objects.filter(id=delivery_order.id).update(
-                    sale_order_item=sale_item, v_stamp=django_timezone.now())
+            # ผูกไม่สำเร็จต้องไม่ทำให้บันทึกชั่งไม่ได้ (รอบ 03:30 จะผูกให้ทีหลัง)
+            try:
+                with transaction.atomic():
+                    sale_item = upsert_sale_item(
+                        data.get('sale_no'), data.get('sale_item_id'), data.get('sale_qty'),
+                        product_code=data.get('product_code'), product_name=data.get('product_name'),
+                        unit_name=data.get('unit_name'),
+                        customer_code=data.get('customer_code'), customer_name=data.get('customer_name'),
+                    )
+                    if sale_item:
+                        DeliveryOrder.objects.filter(id=delivery_order.id).update(
+                            sale_order_item=sale_item, v_stamp=django_timezone.now())
+            except Exception:
+                logger.exception('link DeliveryOrder to SaleOrderItem failed')
 
             # รายการถูกย้ายออกจาก DO เดิม -> คำนวณ DO เดิมใหม่ (ค่า car_company/car_customer/qty/status เดิมจะถูกคงไว้)
             if previous and (

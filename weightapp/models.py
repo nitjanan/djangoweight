@@ -1361,8 +1361,10 @@ class SaleOrderItem(models.Model):
 
 
 class SaleOrderBackfillDay(models.Model):
-    """วันที่ส่งของที่ดึง k2m มาผูกใบเก่ากับใบสั่งขายเสร็จแล้ว ดู sale_order_backfill.py"""
+    """วันที่ส่งของที่ดึง k2m มาผูกใบเก่ากับใบสั่งขายแล้ว ดู sale_order_backfill.py"""
     delivery_date = models.DateField(unique=True)
+    is_done = models.BooleanField(default=False)  # ดึงครบทุกบริษัท
+    tries = models.PositiveSmallIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

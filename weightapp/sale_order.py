@@ -24,7 +24,7 @@ def _max_length(field):
 def _qty(value):
     """จำนวนที่สั่ง ; ว่าง / ไม่ใช่ตัวเลข / เกินขนาดคอลัมน์ คืน None"""
     try:
-        qty = Decimal(_text(value))
+        qty = Decimal(_text(value)).quantize(Decimal('0.001'))
     except InvalidOperation:
         return None
     if not qty.is_finite() or abs(qty) >= _MAX_QTY:

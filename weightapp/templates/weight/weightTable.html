@@ -194,7 +194,7 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
   }
 
   /* แผงเที่ยวส่งออกที่กรอกข้อมูลไม่ครบ (เนื้อหามาจาก weight/_incompletePanel.html) */
-  .ubp { border: solid var(--bs-border-color, #dee2e6); border-width: 1px 0; padding: .45rem 0; margin: .85rem 0; font-size: .9rem; transition: opacity .15s; }
+  .ubp { border: solid var(--bs-border-color, #dee2e6); border-width: 1px 0; padding: .45rem 0; margin: .85rem 0; font-size: 1.05rem; transition: opacity .15s; }
   .ubp.is-loading { opacity: .55; pointer-events: none; }
   /* ปกติเห็นบรรทัดเดียว : สรุปรายสาเหตุและตารางรายเที่ยวเปิดด้วยปุ่ม */
   .ubp:not(.is-open) .ubp-body,
@@ -203,7 +203,9 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
   .ubp.is-open .ubp-toggle .bi { transform: rotate(180deg); }
   .ubp-tone-warning { color: #997404; }
   .ubp-line, .ubp-head { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
-  #app .ubp-month { width: auto; min-width: 9.5rem; }
+  #app .ubp-month { width: auto; min-width: 10.5rem; font-size: 1rem; }
+  .ubp-head .ubp-toggle { font-size: 1rem; }
+  @media (max-width: 479.98px) { .ubp { font-size: .9rem; } #app .ubp-month, .ubp-head .ubp-toggle { font-size: .875rem; } #app .ubp-month { min-width: 9.5rem; } }
   .ubp-toggle .bi { display: inline-block; }
   html[data-bs-theme="dark"] .ubp, html[data-bs-theme="dark"] .ubp-card:not(.is-active) { border-color: #35354f; }
   .ubp-body { margin: .75rem 0 .4rem; }

@@ -17,8 +17,10 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
   .wt-table tbody tr.wt-edited.wt-flash { animation: wtEditedFlash 2.5s ease-in forwards; }
   @keyframes wtEditedFlash { 0%, 50% { outline-color: #ffc107; } 100% { outline-color: transparent; } }
 
-  /* แถบตาชั่งใต้ชื่อหน้า : กดเพื่อกรองตาราง ; จุดสี = สถานะสำรองข้อมูล */
-  .wt-stations { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .75rem; font-size: .85rem; }
+  /* แถบตาชั่งในกล่องตัวกรอง : กดเพื่อกรองตาราง ; จุดสี = สถานะสำรองข้อมูล */
+  .wt-stations { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-size: .85rem; }
+  @media (min-width: 768px) { .wt-stations { margin-left: 1rem; } }
+  @media (max-width: 767.98px) { .wt-stations { order: 1; width: 100%; } }
   .wt-stations .lead-in { color: var(--bs-secondary-color, #6c757d); margin-right: .15rem; }
   .wt-station { display: inline-flex; align-items: center; gap: .4rem; padding: .2rem .7rem; border: 1px solid var(--bs-border-color, #dee2e6); border-radius: 1rem; background: var(--bs-card-bg, #fff); color: inherit; white-space: nowrap; }
   .wt-station:hover { border-color: #435ebe; color: inherit; }
@@ -241,24 +243,24 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
 
     <!-- Basic Tables start -->
     <section class="section">
-      {% if stations %}
-      <div class="wt-stations">
-        <span class="lead-in"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> ตาชั่ง</span>
-        {% for s in stations %}
-        <a class="wt-station{% if s.active %} is-active{% endif %}" href="{% url 'weightTable' %}{% if s.query %}?{{ s.query }}{% endif %}"{% if s.active %} aria-current="true"{% endif %}
-           title="{% if s.active %}กดอีกครั้งเพื่อดูทุกตาชั่ง{% else %}ดูรายการชั่งเฉพาะ {{ s.code }}{% endif %} · สำรองข้อมูล: {{ s.status }}{% if s.last_seen %} · ส่งล่าสุด {{ s.last_seen|date:'d/m/Y H:i' }}{% endif %}">
-          <span class="dot {{ s.status_class }}" aria-hidden="true"></span><span class="code">{{ s.code }}</span>
-          {% if s.active %}<i class="fas fa-xmark" aria-hidden="true"></i>{% endif %}
-        </a>
-        {% endfor %}
-      </div>
-      {% endif %}
       <!-- ตัวกรอง -->
       <div class="card wt-card wt-filter-card mb-3">
         <div class="card-body">
-          <div class="d-flex align-items-center justify-content-between mb-md-1">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-md-1">
             <div class="wt-section-title mb-0"><i class="fas fa-filter"></i> ตัวกรอง</div>
-            <button class="btn btn-sm btn-outline-secondary d-md-none wt-filter-toggle" type="button"
+            {% if stations %}
+            <div class="wt-stations">
+              <span class="lead-in"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> ตาชั่ง</span>
+              {% for s in stations %}
+              <a class="wt-station{% if s.active %} is-active{% endif %}" href="{% url 'weightTable' %}{% if s.query %}?{{ s.query }}{% endif %}"{% if s.active %} aria-current="true"{% endif %}
+                 title="{% if s.active %}กดอีกครั้งเพื่อดูทุกตาชั่ง{% else %}ดูรายการชั่งเฉพาะ {{ s.code }}{% endif %} · สำรองข้อมูล: {{ s.status }}{% if s.last_seen %} · ส่งล่าสุด {{ s.last_seen|date:'d/m/Y H:i' }}{% endif %}">
+                <span class="dot {{ s.status_class }}" aria-hidden="true"></span><span class="code">{{ s.code }}</span>
+                {% if s.active %}<i class="fas fa-xmark" aria-hidden="true"></i>{% endif %}
+              </a>
+              {% endfor %}
+            </div>
+            {% endif %}
+            <button class="btn btn-sm btn-outline-secondary d-md-none ms-auto wt-filter-toggle" type="button"
                     data-bs-toggle="collapse" data-bs-target="#wt-filter-body"
                     aria-expanded="{% if request.GET %}true{% else %}false{% endif %}" aria-controls="wt-filter-body">
               แสดง/ซ่อน <i class="bi bi-chevron-down"></i>

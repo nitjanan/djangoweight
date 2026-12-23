@@ -3,11 +3,20 @@
 {% load humanize %}
 
 {% block css %}
+<link rel="stylesheet" href="{% static 'extensions/choices.js/public/assets/styles/choices.min.css' %}">
 <style>
   /* หน้า "ยอดตามใบสั่งขาย" : หน้าตาตามหน้า "สำรองข้อมูลชั่ง" */
   .so-card { border-radius: .75rem; }
   .so-section-title { font-size: .875rem; font-weight: 600; color: var(--bs-secondary-color, #6c757d); margin-bottom: .5rem; }
   .so-filter .form-label { font-size: .85rem; font-weight: 600; margin-bottom: .15rem; }
+  /* ช่องลูกค้าพิมพ์ค้นได้ (choices.js) : สูงเท่าช่องอื่น รายการกว้างพอให้เห็นชื่อเต็ม */
+  .so-filter .choices { margin-bottom: 0; font-size: 1rem; }
+  .so-filter .choices__inner { display: flex; align-items: center; height: 38px; min-height: 0; padding: 0 28px 0 12px !important; border: 1px solid #dce7f1; border-radius: .25rem; background: #fff; }
+  .so-filter .choices__list--single { width: 100%; min-width: 0; padding: 0; background: none; }
+  .so-filter .choices__placeholder { opacity: 1; } /* "ทั้งหมด" เป็นค่าที่เลือกได้ ไม่ใช่คำใบ้ */
+  .so-filter .choices__list--single .choices__item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .so-filter .choices__list--dropdown, .so-filter .choices__list[aria-expanded] { z-index: 20; width: max-content; min-width: 100%; max-width: min(30rem, 88vw); word-break: normal; overflow-wrap: break-word; }
+  .so-filter .choices__list--dropdown .choices__item { padding: .45rem .75rem; font-size: .95rem; }
   .so-count { display: inline-block; margin-left: .35rem; padding: .15rem .55rem; border-radius: 1rem; font-size: .85rem; font-weight: 600; background: rgba(13,110,253,.1); color: var(--bs-primary, #0d6efd); }
   .so-order { border: 1px solid var(--bs-border-color, #dee2e6); border-radius: .5rem; padding: .85rem 1rem .5rem; margin-bottom: .75rem; }
   .so-item .stone .so-muted { white-space: nowrap; }
@@ -39,6 +48,13 @@
     .so-item .progress-cell { grid-column: 1 / -1; order: 1; }
   }
   .so-empty { text-align: center; color: var(--bs-secondary-color, #6c757d); padding: 2.5rem 1rem !important; }
+  html[data-bs-theme="dark"] .so-filter .choices__inner,
+  html[data-bs-theme="dark"] .so-filter .choices__list--dropdown,
+  html[data-bs-theme="dark"] .so-filter .choices__list--dropdown .choices__list,
+  html[data-bs-theme="dark"] .so-filter .choices__input { background: #1b1b29 !important; border-color: #35354f; color: #c2c2d9; }
+  html[data-bs-theme="dark"] .so-filter .choices__list--dropdown .choices__item.is-highlighted { background: #35354f; }
+  html[data-bs-theme="dark"] .so-filter .choices:not(.is-open)::after { border-top-color: #c2c2d9; }
+  html[data-bs-theme="dark"] .so-filter .choices.is-open::after { border-bottom-color: #c2c2d9; }
   html[data-bs-theme="dark"] .so-order { border-color: #3a3f52; }
   html[data-bs-theme="dark"] .so-head .customer { color: #dfe4f5; }
   html[data-bs-theme="dark"] .so-muted { color: #a3a9b8; }
@@ -78,7 +94,7 @@
             <input id="so-to" type="date" name="date_to" value="{{ f.date_to|date:'Y-m-d' }}" class="form-control">
           </div>
           <div class="col-12 col-md-6 col-xl-3">
-            <label class="form-label" for="so-customer">ลูกค้า</label>
+            <label class="form-label" for="so-customer" id="so-customer-label">ลูกค้า</label>
             <select id="so-customer" name="customer" class="form-select">
               <option value="">ทั้งหมด</option>
               {% for c in customers %}<option value="{{ c.customer_code }}"{% if f.customer == c.customer_code %} selected{% endif %}>{{ c.customer_code }} {{ c.customer_name|default:"" }}</option>{% endfor %}
@@ -158,7 +174,32 @@
 {% endblock %}
 
 {% block script %}
+<script src="{% static 'extensions/choices.js/public/assets/scripts/choices.min.js' %}"></script>
 <script>
+  // ช่องลูกค้า : กดเลือกจากรายการหรือพิมพ์ค้นชื่อ/รหัส ; โหลดไม่ได้ก็ยังเป็น dropdown ปกติ
+  if (window.Choices) {
+    var customer = document.getElementById('so-customer');
+    Array.prototype.forEach.call(customer.options, function (option) {
+      option.text = option.text.replace(/\u00a0/g, ' '); // ชื่อจาก k2m มีช่องว่างพิเศษ พิมพ์เว้นวรรคแล้วจะค้นไม่เจอ
+      option.dataset.customProperties = option.value.replace(/-/g, ''); // ค้นรหัสโดยไม่พิมพ์ขีด
+    });
+    new Choices(customer, {
+      searchFields: ['label', 'customProperties'],
+      fuseOptions: { threshold: 0, ignoreLocation: true, ignoreFieldNorm: true }, // ตรงตามที่พิมพ์ ไม่เดาคำใกล้เคียง และเรียงตามรหัส
+      searchResultLimit: 100,
+      shouldSort: false,
+      itemSelectText: '',
+      labelId: 'so-customer-label',
+      searchPlaceholderValue: 'พิมพ์ชื่อหรือรหัสลูกค้า',
+      noResultsText: 'ไม่พบลูกค้าที่ค้นหา',
+    });
+    customer.closest('.choices').querySelector('input').removeAttribute('name'); // คำค้นไม่ต้องส่งไปกับฟอร์ม
+    // choices.js กรองตอนปล่อยปุ่มเท่านั้น วางข้อความด้วยเมาส์จะไม่กรอง จึงแจ้งทุกครั้งที่ข้อความเปลี่ยน
+    customer.closest('.choices').addEventListener('input', function (event) {
+      event.target.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
+    });
+  }
+
   document.querySelectorAll('.so-item').forEach(function (btn) {
     btn.addEventListener('click', function () {
       var open = btn.getAttribute('aria-expanded') !== 'true';

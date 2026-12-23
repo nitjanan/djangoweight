@@ -80,6 +80,7 @@ def sale_order_summary(company_codes, date_from, date_to, customer_code='', sale
 
     ช่วงวันที่และบริษัทใช้คัดว่าจะแสดง item ไหนเท่านั้น ยอดรวมใบส่งของทุกวันทุกเหมืองของ item นั้น
     customer_code ตรงทั้งคำ, sale_no ค้นบางส่วน
+    เรียงตามวันที่ส่งล่าสุดก่อน ทั้งใบสั่งขาย, item ในใบ และใบส่งของ ; item ของใบสั่งขายเดียวกันอยู่ติดกัน
     """
     items = sale_items_in_range(company_codes, date_from, date_to)
     if customer_code:
@@ -87,9 +88,17 @@ def sale_order_summary(company_codes, date_from, date_to, customer_code='', sale
     if sale_no:
         items = items.filter(sale_no__icontains=sale_no)
 
-    orders = DeliveryOrder.objects.order_by('delivery_date', 'doc_no')
-    items = items.order_by('sale_no', 'id').prefetch_related(Prefetch('delivery_orders', queryset=orders))
-    return [_item_summary(item) for item in items]
+    orders = DeliveryOrder.objects.order_by('-delivery_date', '-doc_no')
+    items = items.order_by('id').prefetch_related(Prefetch('delivery_orders', queryset=orders))
+    rows = [_item_summary(item) for item in items]
+
+    latest_of_sale = {}
+    for row in rows:
+        latest = row['orders'][0]['delivery_date']
+        latest_of_sale[row['sale_no']] = max(latest, latest_of_sale.get(row['sale_no'], latest))
+    rows.sort(key=lambda r: r['orders'][0]['delivery_date'], reverse=True)
+    rows.sort(key=lambda r: (latest_of_sale[r['sale_no']], r['sale_no']), reverse=True)
+    return rows
 
 
 def _status_text(do):

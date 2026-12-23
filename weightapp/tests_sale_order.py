@@ -331,7 +331,7 @@ class SummaryTests(TestCase):
         self.assertEqual(row['weighed'], Decimal('346.89'))
         self.assertEqual(row['remaining'], Decimal('453.11'))
         self.assertEqual(row['waiting'], 1)
-        self.assertEqual([o['doc_no'] for o in row['orders']], ['DO-1', 'DO-2', 'DO-3'])
+        self.assertEqual([o['doc_no'] for o in row['orders']], ['DO-3', 'DO-2', 'DO-1'])
 
     def test_total_includes_other_days_and_mines(self):
         item = self.item()
@@ -383,7 +383,17 @@ class SummaryTests(TestCase):
         self.assertEqual(row['weighed'], Decimal('236.77'))
         self.assertEqual(row['cancelled_weighed'], 2)
         self.assertEqual([o['status_text'] for o in row['orders']],
-                         ['ฝ่ายขายยกเลิก แต่ชั่งแล้ว', 'ฝ่ายขายยกเลิก แต่ชั่งแล้ว', 'ฝ่ายขายยกเลิก', '', ''])
+                         ['', '', 'ฝ่ายขายยกเลิก', 'ฝ่ายขายยกเลิก แต่ชั่งแล้ว', 'ฝ่ายขายยกเลิก แต่ชั่งแล้ว'])
+
+    def test_newest_delivery_first(self):
+        # ใบสั่งขายเดียวกันต้องอยู่ติดกัน แม้หินอีกชนิดส่งล่าสุดก่อนใบสั่งขายอื่น
+        make_do(self.item('SO-001', 1), 'DO-1', day=date(2026, 12, 2))
+        make_do(self.item('SO-001', 2), 'DO-2', day=date(2026, 12, 20))
+        make_do(self.item('SO-001', 1), 'DO-3', day=date(2026, 12, 5))
+        make_do(self.item('SO-002', 3), 'DO-4', day=date(2026, 12, 10))
+        make_do(self.item('SO-003', 4), 'DO-5', day=date(2026, 12, 10))
+        self.assertEqual([(r['sale_no'], [o['doc_no'] for o in r['orders']]) for r in self.summary()],
+                         [('SO-001', ['DO-2']), ('SO-001', ['DO-3', 'DO-1']), ('SO-003', ['DO-5']), ('SO-002', ['DO-4'])])
 
     def test_filters(self):
         make_do(self.item('SO-001', customer_code='C01'), 'DO-1')
@@ -501,7 +511,7 @@ class SummaryPageTests(TestCase):
         response = self.get()
         self.assertContains(response, 'ยกเลิกแต่ชั่งแล้ว 1 ใบ')  # แถวชนิดหิน : เห็นโดยไม่ต้องกาง
         self.assertContains(response, 'ฝ่ายขายยกเลิก แต่ชั่งแล้ว')
-        self.assertEqual([r['สถานะ'] for r in self.excel()], ['ฝ่ายขายยกเลิก แต่ชั่งแล้ว', 'open'])
+        self.assertEqual([r['สถานะ'] for r in self.excel()], ['open', 'ฝ่ายขายยกเลิก แต่ชั่งแล้ว'])
 
     def test_page_and_api_same_totals(self):
         item = upsert_sale_item('SO-001', 101, 800)

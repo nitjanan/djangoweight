@@ -540,6 +540,15 @@ class SummaryPageTests(TestCase):
         User.objects.filter(pk=self.user.pk).update(is_superuser=True)
         self.assertContains(self.get(), reverse('weightMirrorTable'))
 
+    def test_menu_hides_old_transport_page(self):
+        profile = UserProfile.objects.get(user=self.user)
+        profile.visible.add(BaseVisible.objects.create(name='Transport', step=3))
+        self.login()
+        response = self.get()
+        self.assertNotContains(response, 'href="%s"' % reverse('viewGasPrice'))
+        self.assertContains(response, reverse('viewInternationalFreightRateFuelPrice'))  # กลุ่ม Freight Rate ยังอยู่
+        self.assertEqual(self.client.get(reverse('viewGasPrice')).status_code, 200)
+
     def test_page_percent(self):
         for n, (sale_qty, weighed) in enumerate(((800, '799.9'), (100, '120'), (None, '5'), (0, '5'), (10, None))):
             make_do(upsert_sale_item(f'SO-{n}', n, sale_qty), f'DO-{n}', weighed and Decimal(weighed))

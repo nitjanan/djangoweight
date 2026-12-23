@@ -290,13 +290,7 @@
                   </li>
                   {% endif %}
                   {% if 'Transport' in tab.name %}
-                  <li class="sidebar-item {{ts_page}}">
-                    <a href="{% url 'viewGasPrice' %}" class="sidebar-link">
-                      <i class="fas fa-truck-moving"></i>
-                      <span>Transport</span>
-                    </a>
-                  </li>
-
+                  {# ซ่อนเมนู Transport (viewGasPrice) : ใช้ราคาน้ำมันรายวันใต้ Freight Rate แทน ; หน้าเดิมยังเปิดด้วยลิงก์ gasPrice/view ได้ #}
                   <!-- ค่าขนส่ง ส่งออก : ผูกไว้กับ tab Transport ถ้าจะย้ายให้ย้ายทั้ง <li> ก้อนนี้
                        เมนูแม่ติด active ถ้าอยู่หน้าไหนก็ได้ในกลุ่มนี้ (ตัวแปรใดตัวหนึ่งเป็น 'active') -->
                   <li class="sidebar-item has-sub {{ifr_page}}{{ifr_fuel_page}}{{export_document_page}}">

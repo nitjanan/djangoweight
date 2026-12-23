@@ -310,6 +310,14 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
                 {{ filter.form.stone_type_name|as_crispy_field }}
               </div>
               <div class="col-6 col-md-3 col-xl-2">
+                {{ filter.form.mill_name|as_crispy_field }}
+                <datalist id="wt-mills">{% for name in mill_names %}<option value="{{ name }}">{% endfor %}</datalist>
+              </div>
+              <div class="col-6 col-md-3 col-xl-2">
+                {{ filter.form.site_name|as_crispy_field }}
+                <datalist id="wt-sites">{% for name in site_names %}<option value="{{ name }}">{% endfor %}</datalist>
+              </div>
+              <div class="col-6 col-md-3 col-xl-2">
                 {{ filter.form.weight_type|as_crispy_field }}
               </div>
               <div class="col-6 col-md-3 col-xl-2">

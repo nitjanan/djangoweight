@@ -1785,7 +1785,11 @@ def weightTable(request):
         from weightapp.views_weight_mirror_page import station_chips
         stations = station_chips(company_in, request.GET, datetime.now())
 
-    context = {'stations': stations, 'page_window': page_window, 'weight':weight,'filter':myFilter, 'weightTable_page':'active', 'is_view_weight' : is_view_weight(request.user), 'is_approve_weight' : is_approve_weight(request.user), 'is_scale' : is_scale(request.user), 'is_account' :is_account(request.user), 'is_port_biz' : is_port_biz, 'show_incomplete_panel' : show_incomplete_panel, 'edited_weight' : edited_weight, active :"active",}
+    #รายชื่อให้เลือกในช่องกรองต้นทาง/ปลายทาง
+    mill_names = BaseMill.objects.exclude(mill_name__isnull = True).exclude(mill_name = '').order_by('mill_name').values_list('mill_name', flat=True)
+    site_names = BaseSite.objects.exclude(base_site_name__isnull = True).exclude(base_site_name = '').order_by('base_site_name').values_list('base_site_name', flat=True)
+
+    context = {'mill_names': mill_names, 'site_names': site_names, 'stations': stations, 'page_window': page_window, 'weight':weight,'filter':myFilter, 'weightTable_page':'active', 'is_view_weight' : is_view_weight(request.user), 'is_approve_weight' : is_approve_weight(request.user), 'is_scale' : is_scale(request.user), 'is_account' :is_account(request.user), 'is_port_biz' : is_port_biz, 'show_incomplete_panel' : show_incomplete_panel, 'edited_weight' : edited_weight, active :"active",}
     return render(request, "weight/weightTable.html",context)
 
 @login_required(login_url='login')

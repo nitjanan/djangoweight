@@ -11,7 +11,7 @@ from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from weightapp.models import (BaseCompany, BaseVisible, BaseWeightStation, BaseWeightType, UserProfile, Weight,
+from weightapp.models import (BaseCompany, BaseMill, BaseSite, BaseVisible, BaseWeightStation, BaseWeightType, UserProfile, Weight,
                               WeightMirror,
                               WeightMirrorStationConfig)
 
@@ -254,3 +254,21 @@ class WeightTableStationTests(TestCase):
         self.assertEqual([w['weight_id'] for w in response.context['weight']], list(range(1137, 1147)))
         self.assertEqual(list(response.context['page_window']), list(range(11, 20)))
         self.assertEqual(response.context['weight'].paginator.count, 303)
+
+    def test_filter_by_mill_and_site(self):
+        """ค้นตามชื่อที่เห็นในตาราง : ชื่อจาก base_mill / base_site ; ปลายทางที่ไม่มีรหัสใช้ชื่อที่พิมพ์ไว้"""
+        self.login()
+        BaseMill.objects.create(mill_id='M1', mill_name='โรงโม่ 1')
+        BaseMill.objects.create(mill_id='M2', mill_name='กองสต็อก')
+        BaseSite.objects.create(base_site_id='S1', base_site_name='ท่าเรือ')
+        Weight.objects.filter(weight_id=1).update(mill_id='M1', mill_name='ชื่อเก่า', site_id='S1', site_name='ชื่อเก่า')
+        Weight.objects.filter(weight_id=2).update(mill_id='M2', site_name='ท่าเรือ บ้านดอน')
+        Weight.objects.filter(weight_id=3).update(mill_id='M1', site_id='S1')      # บริษัทอื่น
+        self.assertEqual(self.ids(mill_name='โรงโม่'), [1])
+        self.assertEqual(self.ids(site_name='ท่าเรือ'), [1, 2])
+        self.assertEqual(self.ids(mill_name='กอง', site_name='ท่าเรือ'), [2])
+        self.assertEqual(self.ids(mill_name='ชื่อเก่า'), [])
+        self.assertEqual(self.ids(site_name='ชื่อเก่า'), [])
+        html = self.get(mill_name='โรงโม่').content.decode()
+        for text in ('name="mill_name" value="โรงโม่"', 'name="site_name"', '<option value="กองสต็อก">', '<option value="ท่าเรือ">'):
+            self.assertIn(text, html)

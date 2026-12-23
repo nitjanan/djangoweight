@@ -539,12 +539,14 @@ class SummaryPageTests(TestCase):
         self.assertContains(self.get(customer='C99'), '<option value="C99" selected>C99 </option>', html=True)
         self.assertEqual(self.get(customer='C01').content.decode().count('value="C01"'), 1)
 
-    def test_page_and_excel_warn_about_unlinked_orders(self):
+    def test_excel_table_starts_under_title(self):
+        make_do(upsert_sale_item('SO-001', 101, 500), 'DO-1', 10)
         self.login()
-        note = 'ใบส่งของเก่าที่ยังไม่ผูกกับใบสั่งขายไม่ถูกนับ'
-        self.assertContains(self.get(), note)
         response = self.client.get(reverse('exportExcelSaleOrderSummary'), self.RANGE)
-        self.assertIn(note, load_workbook(io.BytesIO(response.content)).active['A2'].value)
+        sheet = load_workbook(io.BytesIO(response.content)).active
+        self.assertEqual((sheet['A2'].value, sheet['A3'].value, sheet.freeze_panes), ('ใบสั่งขาย', 'SO-001', 'A3'))
+        self.assertTrue(sheet['A2'].font.bold)
+        self.assertEqual((sheet['F3'].number_format, sheet['K3'].number_format), ('#,##0.00', 'dd/mm/yyyy'))
 
     def test_excel_time_is_linear(self):
         """เดิมไล่หาแถวสุดท้ายใหม่ทุกแถว : 2,000 แถวอ่าน cell หลายล้านครั้ง"""

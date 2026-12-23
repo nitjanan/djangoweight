@@ -23,10 +23,6 @@ from weightapp.views import SmallResultsSetPagination, findCompanyIn
 
 PAGE_SIZE = 25  # ใบสั่งขายต่อหน้า
 
-TOTAL_NOTE = ('ยอดชั่งแล้วรวมทุกวันและทุกเหมืองของรายการนั้น '
-              'ใบส่งของเก่าที่ยังไม่ผูกกับใบสั่งขายไม่ถูกนับ คงเหลือของใบสั่งขายเก่าจึงอาจสูงกว่าจริง '
-              'ใบส่งของที่ฝ่ายขายยกเลิกแต่ชั่งไปแล้วนับรวมในยอด')
-
 EXCEL_COLUMNS = (
     # (หัวคอลัมน์, ความกว้าง)
     ('ใบสั่งขาย', 18), ('ลูกค้า', 34), ('รหัสหิน', 10), ('ชนิดหิน', 24), ('หน่วย', 8), ('สั่ง', 13),
@@ -109,7 +105,6 @@ def saleOrderSummary(request):
         'orders': page.object_list,
         'customers': customers,
         'f': f,
-        'total_note': TOTAL_NOTE,
         'query': query.urlencode(),
         'saleOrderSummary_page': 'active',
         active: 'active',
@@ -130,16 +125,15 @@ def exportExcelSaleOrderSummary(request):
     sheet.title = 'ยอดตามใบสั่งขาย'
     sheet['A1'] = f"ยอดตามใบสั่งขาย วันที่ส่ง {f['date_from']:%d/%m/%Y} - {f['date_to']:%d/%m/%Y}"
     sheet['A1'].font = Font(bold=True, size=14)
-    sheet['A2'] = TOTAL_NOTE
     sheet.append([title for title, _width in EXCEL_COLUMNS])
-    for cell, (_title, width) in zip(sheet[3], EXCEL_COLUMNS):
+    for cell, (_title, width) in zip(sheet[2], EXCEL_COLUMNS):
         cell.font = Font(bold=True)
         cell.fill = PatternFill('solid', fgColor='DCE6F1')
         cell.alignment = Alignment(horizontal='center')
         sheet.column_dimensions[cell.column_letter].width = width
-    sheet.freeze_panes = 'A4'
+    sheet.freeze_panes = 'A3'
 
-    row = 3
+    row = 2
     for item in _summary(codes, f):
         customer = ' '.join(filter(None, (item['customer_code'], item['customer_name'])))
         for i, do in enumerate(item['orders']):

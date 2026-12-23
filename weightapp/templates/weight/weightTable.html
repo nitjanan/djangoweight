@@ -55,6 +55,11 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
   .dl-btn .dl-progress { position: absolute; left: 0; top: 0; height: 100%; width: 0%; background: rgba(255,255,255,.4); transition: width .1s; }
   .dl-btn .dl-percent { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-weight: bold; display: none; }
   /* wt-btn = ขนาดปุ่มบนแถบเครื่องมือ ; สีรายงานแต่ละตัวอยู่ที่ class สี ; wt-plain = ปุ่มสีเรียบ */
+  /* จอกว้าง : ช่องกรองแถวละ 7 ช่อง ปุ่มกินที่ 2 ช่องท้ายแถวล่าง (12 ช่อง + ปุ่ม = 2 แถว) */
+  @media (min-width: 1200px) {
+    .wt-filter > .col-xl-2 { flex: 0 0 auto; width: 14.2857%; }
+    .wt-filter > .wt-filter-actions { flex: 0 0 auto; width: 28.5714%; }
+  }
   .wt-btn { white-space: nowrap; font-size: .875rem; padding: .3rem .7rem; }
   .btn-sales-daily, .btn-sales-daily:disabled { background-color: #5dade2; color: #10242f; }
   .btn-sales-daily:hover { background-color: #4a9fd6; color: #10242f; }
@@ -326,7 +331,7 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
               <div class="col-6 col-md-3 col-xl-2">
                 {{ filter.form.bws|as_crispy_field }}
               </div>
-              <div class="col-12 col-md-auto ms-md-auto d-flex gap-2 justify-content-end">
+              <div class="col-12 col-md-auto ms-md-auto d-flex gap-2 justify-content-end wt-filter-actions">
                 <a href="{% url 'weightTable' %}" class="btn btn-outline-secondary"><i class="fas fa-rotate-left"></i> ล้างค่า</a>
                 <button type="submit" class="btn btn-primary px-3"><i class="fas fa-filter"></i> กรอง</button>
               </div>

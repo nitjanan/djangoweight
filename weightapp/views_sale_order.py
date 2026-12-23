@@ -24,13 +24,14 @@ from weightapp.views import SmallResultsSetPagination, findCompanyIn
 PAGE_SIZE = 25  # ใบสั่งขายต่อหน้า
 
 TOTAL_NOTE = ('ยอดชั่งแล้วรวมทุกวันและทุกเหมืองของรายการนั้น '
-              'ใบส่งของเก่าที่ยังไม่ผูกกับใบสั่งขายไม่ถูกนับ คงเหลือของใบสั่งขายเก่าจึงอาจสูงกว่าจริง')
+              'ใบส่งของเก่าที่ยังไม่ผูกกับใบสั่งขายไม่ถูกนับ คงเหลือของใบสั่งขายเก่าจึงอาจสูงกว่าจริง '
+              'ใบส่งของที่ฝ่ายขายยกเลิกแต่ชั่งไปแล้วนับรวมในยอด')
 
 EXCEL_COLUMNS = (
     # (หัวคอลัมน์, ความกว้าง)
     ('ใบสั่งขาย', 18), ('ลูกค้า', 34), ('รหัสหิน', 10), ('ชนิดหิน', 24), ('หน่วย', 8), ('สั่ง', 13),
     ('ชั่งแล้ว (รวม)', 14), ('คงเหลือ', 13), ('รอยอดชั่ง', 10), ('ใบส่งของ', 18), ('วันที่ส่ง', 12),
-    ('เหมือง', 10), ('จำนวนใบส่งของ', 15), ('ชั่งแล้ว (ใบ)', 13), ('สถานะ', 10),
+    ('เหมือง', 10), ('จำนวนใบส่งของ', 15), ('ชั่งแล้ว (ใบ)', 13), ('สถานะ', 24),
 )
 
 
@@ -145,7 +146,7 @@ def exportExcelSaleOrderSummary(request):
             totals = ([item['sale_qty'], item['weighed'], item['remaining'], item['waiting']] if i == 0 else [None] * 4)
             sheet.append([item['sale_no'], customer, item['product_code'], item['product_name'], item['unit_name'],
                           *totals, do['doc_no'], do['delivery_date'], do['comp_code'], do['qty'], do['weighed'],
-                          do['status']])
+                          do['status_text'] or do['status']])
             row += 1  # ไม่ใช้ sheet.max_row : ไล่ทุก cell ทุกครั้ง ไฟล์ใหญ่จะช้ามาก
             for column in range(1, len(EXCEL_COLUMNS) + 1):
                 cell = sheet.cell(row=row, column=column)

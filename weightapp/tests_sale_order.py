@@ -371,6 +371,20 @@ class SummaryTests(TestCase):
         make_do(item, 'DO-2', 0)
         self.assertEqual(self.summary()[0]['waiting'], 1)
 
+    def test_cancelled_but_weighed_is_counted_and_marked(self):
+        # DO2611-000382 : ฝ่ายขายยกเลิกหลังรถชั่งออกไปแล้ว ของส่งไปแล้วจึงต้องนับ
+        item = self.item()
+        make_do(item, 'DO-1', Decimal('201.77'), status='cancel')
+        make_do(item, 'DO-2', Decimal('10'), status='cancelled')
+        make_do(item, 'DO-3', status='cancel')
+        make_do(item, 'DO-4', Decimal('20'))
+        make_do(item, 'DO-5', Decimal('5'), status=None)
+        row = self.summary()[0]
+        self.assertEqual(row['weighed'], Decimal('236.77'))
+        self.assertEqual(row['cancelled_weighed'], 2)
+        self.assertEqual([o['status_text'] for o in row['orders']],
+                         ['ฝ่ายขายยกเลิก แต่ชั่งแล้ว', 'ฝ่ายขายยกเลิก แต่ชั่งแล้ว', 'ฝ่ายขายยกเลิก', '', ''])
+
     def test_filters(self):
         make_do(self.item('SO-001', customer_code='C01'), 'DO-1')
         make_do(self.item('SO-002', customer_code='C011'), 'DO-2')
@@ -478,6 +492,16 @@ class SummaryPageTests(TestCase):
         self.assertNotContains(response, 'SO-BBB')
         self.login('ALL')
         self.assertContains(self.get(), 'SO-BBB')
+
+    def test_page_and_excel_mark_cancelled_but_weighed(self):
+        item = upsert_sale_item('SO-AAA', 1, 10)
+        make_do(item, 'DO-1', Decimal('4'), status='cancel')
+        make_do(item, 'DO-2', Decimal('1'))
+        self.login()
+        response = self.get()
+        self.assertContains(response, 'ยกเลิกแต่ชั่งแล้ว 1 ใบ')  # แถวชนิดหิน : เห็นโดยไม่ต้องกาง
+        self.assertContains(response, 'ฝ่ายขายยกเลิก แต่ชั่งแล้ว')
+        self.assertEqual([r['สถานะ'] for r in self.excel()], ['ฝ่ายขายยกเลิก แต่ชั่งแล้ว', 'open'])
 
     def test_page_and_api_same_totals(self):
         item = upsert_sale_item('SO-001', 101, 800)

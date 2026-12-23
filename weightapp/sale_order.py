@@ -10,6 +10,7 @@ from django.db.models import Prefetch
 from weightapp.models import DeliveryOrder, SaleOrderItem
 
 DETAIL_FIELDS = ('product_code', 'product_name', 'unit_name', 'customer_code', 'customer_name')
+CANCEL_STATUSES = ('cancel', 'cancelled')
 _MAX_QTY = Decimal(10) ** 7  # sale_qty = numeric(10,3)
 
 
@@ -91,6 +92,16 @@ def sale_order_summary(company_codes, date_from, date_to, customer_code='', sale
     return [_item_summary(item) for item in items]
 
 
+def _status_text(do):
+    """ข้อความสถานะของใบที่ฝ่ายขายยกเลิก (หน้าเว็บ, Excel, รายงานตาชั่ง) ; ใบปกติคืน ''
+
+    ใบที่ชั่งไปแล้วก่อนยกเลิกยังนับในยอด เพราะของส่งออกไปแล้ว
+    """
+    if do.status not in CANCEL_STATUSES:
+        return ''
+    return 'ฝ่ายขายยกเลิก แต่ชั่งแล้ว' if do.qty_tot else 'ฝ่ายขายยกเลิก'
+
+
 def _item_summary(item):
     orders = [{
         'doc_no': do.doc_no,
@@ -99,6 +110,7 @@ def _item_summary(item):
         'qty': do.qty,
         'weighed': do.qty_tot or Decimal(0),
         'status': do.status,
+        'status_text': _status_text(do),
     } for do in item.delivery_orders.all()]
     weighed = sum((o['weighed'] for o in orders), Decimal(0))
     return {
@@ -115,5 +127,6 @@ def _item_summary(item):
         # ติดลบ = ชั่งเกินที่สั่ง ; ไม่รู้จำนวนที่สั่ง = ว่าง
         'remaining': None if item.sale_qty is None else item.sale_qty - weighed,
         'waiting': sum(1 for o in orders if o['status'] == 'open' and not o['weighed']),
+        'cancelled_weighed': sum(1 for o in orders if o['status'] in CANCEL_STATUSES and o['weighed']),
         'orders': orders,
     }

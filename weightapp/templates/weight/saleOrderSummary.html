@@ -102,7 +102,7 @@
                 <td>
                   <button type="button" class="so-toggle" aria-expanded="false" aria-controls="so-do-{{ item.id }}">
                     <i class="fa-solid fa-chevron-right"></i>{{ item.product_name|default:item.product_code|default:"(ไม่ระบุชนิดหิน)" }}
-                    <small>{{ item.orders|length }} ใบส่งของ</small>
+                    <small>{{ item.orders|length }} ใบส่งของ</small>{% if item.cancelled_weighed %} <span class="badge bg-light-danger">ยกเลิกแต่ชั่งแล้ว {{ item.cancelled_weighed }} ใบ</span>{% endif %}
                   </button>
                 </td>
                 <td class="num">{% if item.sale_qty is None %}-{% else %}{{ item.sale_qty|floatformat:2|intcomma }}{% endif %}</td>
@@ -115,7 +115,7 @@
             <tbody id="so-do-{{ item.id }}" hidden>
               {% for do in item.orders %}
               <tr class="so-do">
-                <td>{{ do.doc_no }} · {{ do.delivery_date|date:"d/m/Y" }} · {{ do.comp_code }}{% if do.status == 'cancel' %} <span class="badge bg-light-danger">ยกเลิก</span>{% endif %}</td>
+                <td>{{ do.doc_no }} · {{ do.delivery_date|date:"d/m/Y" }} · {{ do.comp_code }}{% if do.status_text %} <span class="badge bg-light-danger">{{ do.status_text }}</span>{% endif %}</td>
                 <td class="num">{% if do.qty is None %}-{% else %}{{ do.qty|floatformat:2|intcomma }}{% endif %}</td>
                 <td class="num">{{ do.weighed|floatformat:2|intcomma }}</td>
                 <td colspan="3"></td>

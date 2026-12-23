@@ -203,6 +203,9 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
   .ubp.is-open .ubp-toggle .bi { transform: rotate(180deg); }
   .ubp-tone-warning { color: #997404; }
   .ubp-line, .ubp-head { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+  /* ไอคอนหน้าแถบ : ตัดระยะบรรทัดของฟอนต์ไอคอนออก ให้อยู่ระดับเดียวกับข้อความ */
+  .ubp-line > .bi, .ubp-head > .bi { display: flex; line-height: 1; }
+  .ubp-line > .bi::before, .ubp-head > .bi::before { display: block; vertical-align: 0; }
   #app .ubp-month { width: auto; min-width: 10.5rem; font-size: 1rem; }
   .ubp-head .ubp-toggle { font-size: 1rem; }
   @media (max-width: 479.98px) { .ubp { font-size: .9rem; } #app .ubp-month, .ubp-head .ubp-toggle { font-size: .875rem; } #app .ubp-month { min-width: 9.5rem; } }

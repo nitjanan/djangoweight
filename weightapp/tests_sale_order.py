@@ -529,6 +529,17 @@ class SummaryPageTests(TestCase):
         self.assertEqual([float(page[k]) for k in ('weighed', 'remaining', 'waiting')],
                          [row[k] for k in ('weighed', 'remaining', 'waiting')])
 
+    def test_menu_groups_weight_pages(self):
+        self.login()
+        menu = '<li class="submenu-item active"><a href="%s" class="submenu-link">ยอดตามใบสั่งขาย</a></li>' % reverse('saleOrderSummary')
+        response = self.get()
+        self.assertContains(response, 'sidebar-item has-sub active', count=1)  # เปิดหน้าในกลุ่มอยู่ แท็บ Weight ต้องกางไว้
+        self.assertContains(response, menu, html=True)
+        self.assertContains(response, reverse('weightTable'))
+        self.assertNotContains(response, reverse('weightMirrorTable'))  # สำรองข้อมูลชั่งเห็นเฉพาะ superuser
+        User.objects.filter(pk=self.user.pk).update(is_superuser=True)
+        self.assertContains(self.get(), reverse('weightMirrorTable'))
+
     def test_page_percent(self):
         for n, (sale_qty, weighed) in enumerate(((800, '799.9'), (100, '120'), (None, '5'), (0, '5'), (10, None))):
             make_do(upsert_sale_item(f'SO-{n}', n, sale_qty), f'DO-{n}', weighed and Decimal(weighed))

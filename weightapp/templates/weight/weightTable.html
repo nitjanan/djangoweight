@@ -35,11 +35,12 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
 
   /* ===== Weight Table : layout ===== */
   .wt-card { border-radius: .75rem; }
+  #app .wt-card:not(.wt-filter-card) > .card-body { padding: 1rem; }
   .wt-section-title { font-size: .875rem; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--bs-secondary-color, #6c757d); margin-bottom: .5rem; }
 
   /* ตัวกรอง */
   .wt-filter-card .card-body { padding: .75rem 1rem; }
-  .wt-filter .form-label, .wt-filter label { font-size: .85rem; font-weight: 600; margin-bottom: .15rem; line-height: 1.2; }
+  .wt-filter .form-label, .wt-filter label { font-size: .8rem; font-weight: 400; color: var(--bs-secondary-color, #6c757d); margin-bottom: .1rem; line-height: 1.2; }
   .wt-filter .mb-3 { margin-bottom: 0 !important; }
   .wt-filter .form-control, .wt-filter .form-select { font-size: .95rem; padding-top: .3rem; padding-bottom: .3rem; min-height: 0; height: auto; }
   .wt-filter .form-select { padding-right: 2rem; }
@@ -50,15 +51,22 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
   /* ปุ่มรายงาน/ดาวน์โหลด (มี progress bar ซ้อนในปุ่ม) */
   .wt-toolbar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
   .wt-toolbar .wt-actions { display: flex; flex-wrap: wrap; gap: .5rem; flex: 1 1 auto; }
-  .dl-btn { position: relative; overflow: hidden; white-space: nowrap; font-size: .925rem; }
+  .dl-btn { position: relative; overflow: hidden; }
   .dl-btn .dl-progress { position: absolute; left: 0; top: 0; height: 100%; width: 0%; background: rgba(255,255,255,.4); transition: width .1s; }
   .dl-btn .dl-percent { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-weight: bold; display: none; }
-  .btn-sales-daily { background-color: #5dade2; color: #10242f; }
-  .btn-sales-daily:hover { background-color: #4a9fd6; color: #10242f; }
-  .btn-sales-monthly { background-color: #2e86c1; color: #fff; }
-  .btn-sales-monthly:hover { background-color: #2874a6; color: #fff; }
-  .btn-approve { background-color: #af7ac5; color: #fff; white-space: nowrap; }
-  .btn-approve:hover { background-color: #9b59b6; color: #fff; }
+  /* ปุ่มรายงานสีเดียวกันหมด ให้ปุ่ม "กรอง" เป็นสีเด่นปุ่มเดียวของหน้า */
+  .wt-btn { border: 1px solid var(--bs-border-color, #dee2e6); background: transparent; color: #475467; white-space: nowrap; font-size: .875rem; padding: .3rem .7rem; }
+  .wt-btn i { color: #7c8db5; }
+  .wt-btn:hover, .wt-btn:focus-visible, .wt-more[open] > .wt-btn { border-color: #435ebe; background: rgba(67,94,190,.06); color: #435ebe; }
+  .wt-btn:disabled { opacity: 1; color: #475467; border-color: #435ebe; }
+  .wt-btn .dl-progress { background: rgba(67,94,190,.18); }
+  .wt-more { position: relative; }
+  .wt-more > summary { list-style: none; }
+  .wt-more > summary::-webkit-details-marker { display: none; }
+  .wt-more > .dropdown-menu { top: 100%; right: 0; left: auto; margin-top: .25rem; }
+  @media (min-width: 768px) and (max-width: 1399.98px) { .wt-toolbar .wt-btn i, .wt-toolbar .wt-btn svg { display: none; } .wt-toolbar .wt-btn { font-size: .82rem; padding: .3rem .45rem; } .wt-toolbar, .wt-toolbar .wt-actions { gap: .35rem; } }
+  html[data-bs-theme="dark"] .wt-btn { border-color: #35354f; color: #c2c2d9; }
+  html[data-bs-theme="dark"] .wt-btn:hover, html[data-bs-theme="dark"] .wt-more[open] > .wt-btn { border-color: #6b83e0; color: #fff; }
 
   /* ตาราง */
   .wt-table-wrap { border: 1px solid var(--bs-border-color, #dee2e6); border-radius: .5rem; }
@@ -175,23 +183,25 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
   }
   @media (max-width: 767.98px) {
     .wt-toolbar .wt-actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
-    .wt-toolbar .wt-actions .dl-btn, .wt-toolbar .wt-actions a { white-space: normal; }
-    .wt-toolbar .btn-approve { width: 100%; }
+    .wt-toolbar .wt-actions .dl-btn { white-space: normal; }
+    .wt-toolbar .wt-approve, .wt-more, .wt-more > .wt-btn { width: 100%; }
     .wt-foot { justify-content: center; text-align: center; }
   }
 
   /* แผงเที่ยวส่งออกที่กรอกข้อมูลไม่ครบ (เนื้อหามาจาก weight/_incompletePanel.html) */
-  .ubp { border: 1px solid var(--bs-border-color, #dee2e6); border-radius: .75rem; padding: .9rem 1.1rem; margin: 1rem 0; transition: opacity .15s; }
+  .ubp { border: solid var(--bs-border-color, #dee2e6); border-width: 1px 0; padding: .45rem 0; margin: .85rem 0; font-size: .9rem; transition: opacity .15s; }
   .ubp.is-loading { opacity: .55; pointer-events: none; }
-  /* ตารางรายเที่ยวซ่อนไว้ก่อน เปิดด้วยปุ่มหรือกดการ์ด */
-  .ubp:not(.is-open) .ubp-list,
+  /* ปกติเห็นบรรทัดเดียว : สรุปรายสาเหตุและตารางรายเที่ยวเปิดด้วยปุ่ม */
+  .ubp:not(.is-open) .ubp-body,
   .ubp:not(.is-open) .ubp-toggle-hide,
   .ubp.is-open .ubp-toggle-show { display: none; }
   .ubp.is-open .ubp-toggle .bi { transform: rotate(180deg); }
   .ubp-tone-warning { color: #997404; }
   .ubp-line, .ubp-head { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
-  .ubp-month { width: auto; min-width: 9.5rem; }
-  .ubp-body { margin-top: .9rem; }
+  #app .ubp-month { width: auto; min-width: 9.5rem; }
+  .ubp-toggle .bi { display: inline-block; }
+  html[data-bs-theme="dark"] .ubp, html[data-bs-theme="dark"] .ubp-card:not(.is-active) { border-color: #35354f; }
+  .ubp-body { margin: .75rem 0 .4rem; }
   .ubp-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: rgba(128,128,128,.15); margin-bottom: .9rem; }
   .ubp-bar-ok { background: #198754; }
   .ubp-bar-warn { background: #ffc107; }
@@ -310,41 +320,46 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
       <div class="card wt-card">
         <div class="card-body">
           <!-- รายงาน / ดาวน์โหลด -->
-          <div class="wt-section-title">รายงาน / ดาวน์โหลด (ตามตัวกรองที่เลือก)</div>
-          <div class="wt-toolbar mb-3">
+          <div class="wt-toolbar">
             <div class="wt-actions">
-              <button type="button" id="wtb_download-btn" class="btn btn-primary dl-btn">
+              <button type="button" id="wtb_download-btn" class="btn wt-btn dl-btn">
                 <span id="wtb_btn-text"><i class="fas fa-file-excel"></i> Export Excel</span>
                 <div id="wtb_btn-progress" class="dl-progress"></div>
                 <span id="wtb_btn-percent" class="dl-percent">0%</span>
               </button>
-              <button type="button" id="wt_download-btn" class="btn btn-info dl-btn">
+              <button type="button" id="wt_download-btn" class="btn wt-btn dl-btn">
                 <span id="wt_btn-text"><i class="fas fa-file-export"></i> Weight to Express</span>
                 <div id="wt_btn-progress" class="dl-progress"></div>
                 <span id="wt_btn-percent" class="dl-percent">0%</span>
               </button>
-              <button type="button" id="sd_download-btn" class="btn btn-sales-daily dl-btn">
-                <span id="sd_btn-text"><i class="fas fa-calendar-day"></i> ยอดขายตามประเภทหินรายวัน</span>
+              <button type="button" id="sd_download-btn" class="btn wt-btn dl-btn">
+                <span id="sd_btn-text"><i class="fas fa-calendar-day"></i> ยอดขายหินรายวัน</span>
                 <div id="sd_btn-progress" class="dl-progress"></div>
                 <span id="sd_btn-percent" class="dl-percent">0%</span>
               </button>
-              <button type="button" id="sm_download-btn" class="btn btn-sales-monthly dl-btn">
-                <span id="sm_btn-text"><i class="fas fa-calendar-alt"></i> ยอดขายตามประเภทหินรายเดือน</span>
+              <button type="button" id="sm_download-btn" class="btn wt-btn dl-btn">
+                <span id="sm_btn-text"><i class="fas fa-calendar-alt"></i> ยอดขายหินรายเดือน</span>
                 <div id="sm_btn-progress" class="dl-progress"></div>
                 <span id="sm_btn-percent" class="dl-percent">0%</span>
               </button>
-              <button type="button" id="ts_download-btn" class="btn btn-success dl-btn">
+              <button type="button" id="ts_download-btn" class="btn wt-btn dl-btn">
                 <span id="ts_btn-text"><i class="fas fa-truck"></i> รายงานค่าบรรทุก</span>
                 <div id="ts_btn-progress" class="dl-progress"></div>
                 <span id="ts_btn-percent" class="dl-percent">0%</span>
               </button>
               {% if request.user.is_superuser %}
-                <a href="{% url 'exportWeightFixBug' %}?{{request.GET.urlencode}}" class="btn btn-outline-danger dl-btn" download>Weight Fix Bug</a>
-                <a href="{% url 'exportWeightHistoryFixBug' %}?{{request.GET.urlencode}}" class="btn btn-outline-danger dl-btn" download>Weight History Fix Bug</a>
+              {# ใช้ details แทน dropdown ของ bootstrap : หน้านี้โหลด bootstrap 2 ชุด (base.html กับ app.js) กดแล้วเปิดปิดทันที #}
+              <details class="wt-more">
+                <summary class="btn wt-btn dropdown-toggle">Fix Bug</summary>
+                <ul class="dropdown-menu show">
+                  <li><a class="dropdown-item" href="{% url 'exportWeightFixBug' %}?{{request.GET.urlencode}}" download>Weight Fix Bug</a></li>
+                  <li><a class="dropdown-item" href="{% url 'exportWeightHistoryFixBug' %}?{{request.GET.urlencode}}" download>Weight History Fix Bug</a></li>
+                </ul>
+              </details>
               {% endif %}
             </div>
             {% if is_approve_weight %}
-              <a href="{% url 'approveWeight' %}" class="btn btn-approve rounded-pill ms-auto"><i class="fa-solid fa-list-check"></i> ยืนยันการตรวจสอบ</a>
+              <a href="{% url 'approveWeight' %}" class="btn wt-btn wt-approve ms-auto"><i class="fa-solid fa-list-check"></i> ยืนยันการตรวจสอบ</a>
             {% endif %}
           </div>
           {% if show_incomplete_panel %}
@@ -652,12 +667,18 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
     progress_bar(btn, btnText, btnProgress, btnPercent, py_url, file_name)
   });
 
+  // เมนู Fix Bug : กดที่อื่นหรือเลือกรายการแล้วปิด
+  document.addEventListener('click', function (e) {
+    const more = document.querySelector('.wt-more[open]');
+    if (more && !e.target.closest('.wt-more > summary')) more.open = false;
+  });
+
   // แผงเที่ยวส่งออกที่กรอกข้อมูลไม่ครบ : โหลดแยกหลังหน้าเปิดแล้ว เพราะต้องอ่านทั้งเดือน
   (function () {
     const panel = document.getElementById('incomplete-panel');
     if (!panel) return;
     const url = panel.dataset.url;
-    // open : ตารางรายเที่ยวเปิดอยู่ไหม ไม่จำข้ามการโหลดหน้า เปิดหน้ามาใหม่ให้เห็นแค่สรุปเสมอ
+    // open : ตารางรายเที่ยวเปิดอยู่ไหม ไม่จำข้ามการโหลดหน้า เปิดหน้ามาใหม่ให้เห็นแค่บรรทัดสรุปเสมอ
     const state = { month: '', reason: 'all', page: '', open: false };
 
     function applyOpen() {

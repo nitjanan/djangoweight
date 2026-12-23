@@ -230,3 +230,11 @@ class WeightTableStationTests(TestCase):
         rows = list(openpyxl.load_workbook(BytesIO(data)).active.iter_rows(values_only=True))
         self.assertNotIn('lc.', rows[0])
         self.assertEqual([r[rows[0].index('ตาชั่ง')] for r in rows[1:]], ['A1A'])
+
+    def test_report_buttons_all_there_in_one_style(self):
+        self.login()
+        html = self.get(customer_name='ก').content.decode()
+        for name in ('wtb', 'wt', 'sd', 'sm', 'ts'):       # id ที่ script ดาวน์โหลดใช้
+            self.assertIn('id="%s_download-btn" class="btn wt-btn dl-btn"' % name, html)
+        for name in ('exportWeightFixBug', 'exportWeightHistoryFixBug'):
+            self.assertIn('href="%s?customer_name=' % reverse(name), html)

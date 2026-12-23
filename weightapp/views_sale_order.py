@@ -16,8 +16,11 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.worksheet.page import PageMargins
+from openpyxl.worksheet.properties import PageSetupProperties
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
+from weightapp.models import BaseCompany
 from weightapp.sale_order import sale_items_in_range, sale_order_summary
 from weightapp.views import SmallResultsSetPagination, findCompanyIn
 
@@ -29,6 +32,14 @@ EXCEL_COLUMNS = (
     ('ชั่งแล้ว (รวม)', 14), ('คงเหลือ', 13), ('ยังไม่ชั่ง (ใบ)', 14), ('ใบส่งของ', 18), ('วันที่ส่ง', 12),
     ('เหมือง', 10), ('จำนวนใบส่งของ', 15), ('ชั่งแล้ว (ใบ)', 13), ('สถานะ', 24),
 )
+
+
+# แผ่นแรกของ Excel : คอลัมน์, สี และตัวอักษรตาม SaleOrderReport.rdlc ของโปรแกรมตาชั่ง
+REPORT_COLUMNS = (
+    ('ใบสั่งขาย / หิน / ใบส่งของ', 29), ('วันที่ส่ง', 12), ('เหมือง', 10), ('จำนวนสั่ง', 14), ('ชั่งแล้ว', 14),
+    ('คงเหลือ', 14), ('ยังไม่ชั่ง (ใบ)', 14),
+)
+REPORT_FONT = 'Angsana New'
 
 
 def _date(text):
@@ -126,18 +137,76 @@ def saleOrderSummary(request):
     })
 
 
-@login_required(login_url='login')
-def exportExcelSaleOrderSummary(request):
-    """1 แถวต่อใบส่งของ ; ค่าระดับ item อยู่แถวแรกของ item เท่านั้น รวมคอลัมน์แล้วจึงไม่ซ้ำ"""
-    try:
-        codes = [c['code'] for c in findCompanyIn(request)]
-    except Exception:
-        return redirect('logout')
+def _report_sheet(sheet, items, f, company):
+    """ใบสั่งขาย > ชนิดหิน > ใบส่งของ เหมือนรายงานที่พิมพ์จากโปรแกรมตาชั่ง"""
+    last = len(REPORT_COLUMNS)
+    fonts = {
+        'title': Font(name=REPORT_FONT, size=16, bold=True),
+        'sale': Font(name=REPORT_FONT, size=15, bold=True),
+        'bold': Font(name=REPORT_FONT, size=14, bold=True),
+        'over': Font(name=REPORT_FONT, size=14, bold=True, color='FF0000'),
+        'do': Font(name=REPORT_FONT, size=14, color='696969'),
+        'status': Font(name=REPORT_FONT, size=14, color='FF0000'),
+    }
+    line, band = Side(style='thin'), PatternFill('solid', fgColor='E6EEF7')
+    right = Alignment(horizontal='right')
 
-    f = _filters(request)
-    workbook = openpyxl.Workbook()
-    sheet = workbook.active
-    sheet.title = 'ยอดตามใบสั่งขาย'
+    def put(row, column, value, font, number_format=None, alignment=None):
+        cell = sheet.cell(row=row, column=column, value=value)
+        cell.font = fonts[font]
+        if isinstance(value, str):
+            cell.data_type = 's'  # ข้อความที่ขึ้นต้นด้วย = ต้องไม่กลายเป็นสูตร
+        if number_format:
+            cell.number_format = number_format
+        if alignment:
+            cell.alignment = alignment
+        return cell
+
+    put(1, 1, company, 'title')
+    put(2, 1, f"รายงานยอดตามใบสั่งขาย  วันที่ส่ง {f['date_from']:%d/%m/%Y} - {f['date_to']:%d/%m/%Y}", 'title')
+    for column, (title, width) in enumerate(REPORT_COLUMNS, 1):
+        cell = put(3, column, title, 'bold', alignment=right if column > 3 else None)
+        cell.border = Border(top=line, bottom=line)
+        sheet.column_dimensions[cell.column_letter].width = width
+
+    row = 3
+    for sale_no, sale_items in groupby(items, key=lambda r: r['sale_no']):
+        for i, item in enumerate(sale_items):
+            if i == 0:
+                row += 1
+                put(row, 1, f"{sale_no}   {item['customer_name'] or ''}", 'sale')
+                for column in range(1, last + 1):
+                    sheet.cell(row=row, column=column).fill = band
+            row += 1
+            unit = f" ({item['unit_name']})" if item['unit_name'] else ''
+            put(row, 1, f"{item['product_name'] or ''}{unit}", 'bold', alignment=Alignment(indent=1))
+            put(row, 4, item['sale_qty'], 'bold', '#,##0.00')
+            put(row, 5, item['weighed'], 'bold', '#,##0.00')
+            over = item['remaining'] is not None and item['remaining'] < 0
+            put(row, 6, item['remaining'], 'over' if over else 'bold', '#,##0.00')
+            put(row, 7, item['waiting'], 'bold', '#,##0')
+            for do in item['orders']:
+                row += 1
+                put(row, 1, do['doc_no'], 'do', alignment=Alignment(indent=2))
+                put(row, 2, do['delivery_date'], 'do', 'dd/mm/yyyy', Alignment(horizontal='left'))
+                put(row, 3, do['comp_code'], 'do')
+                put(row, 4, do['qty'], 'do', '#,##0.00')
+                put(row, 5, do['weighed'], 'do', '#,##0.00')
+                if do['status_text']:
+                    put(row, last, do['status_text'], 'status', alignment=right)  # ชิดขวา ล้นไปทางซ้ายได้
+
+    # พิมพ์ลง A4 แนวตั้ง หัวซ้ำทุกหน้า เหมือนรายงานตาชั่ง
+    sheet.freeze_panes = 'A4'
+    sheet.print_title_rows = '$1:$3'
+    sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
+    sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = 1, 0
+    sheet.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+    sheet.page_margins = PageMargins(left=0.28, right=0.24, top=0.55, bottom=0.4, header=0.2, footer=0.2)
+    sheet.oddHeader.right.text = 'หน้าที่ &P/&N'
+
+
+def _data_sheet(sheet, items, f):
+    """1 แถวต่อใบส่งของ ; ค่าระดับ item อยู่แถวแรกของ item เท่านั้น รวมคอลัมน์แล้วจึงไม่ซ้ำ"""
     sheet['A1'] = f"ยอดตามใบสั่งขาย วันที่ส่ง {f['date_from']:%d/%m/%Y} - {f['date_to']:%d/%m/%Y}"
     sheet['A1'].font = Font(bold=True, size=14)
     sheet.append([title for title, _width in EXCEL_COLUMNS])
@@ -149,7 +218,7 @@ def exportExcelSaleOrderSummary(request):
     sheet.freeze_panes = 'A3'
 
     row = 2
-    for item in _summary(codes, f):
+    for item in items:
         customer = ' '.join(filter(None, (item['customer_code'], item['customer_name'])))
         for i, do in enumerate(item['orders']):
             totals = ([item['sale_qty'], item['weighed'], item['remaining'], item['waiting']] if i == 0 else [None] * 4)
@@ -165,6 +234,25 @@ def exportExcelSaleOrderSummary(request):
                     cell.number_format = '#,##0.00'
                 elif cell.column == 11:
                     cell.number_format = 'dd/mm/yyyy'
+
+
+@login_required(login_url='login')
+def exportExcelSaleOrderSummary(request):
+    """แผ่นแรกหน้าตาเหมือนรายงานในโปรแกรมตาชั่ง ; แผ่น "ข้อมูล" เป็นตารางไว้กรองและรวมยอดต่อ"""
+    try:
+        active = request.session['company_code']
+        codes = [c['code'] for c in findCompanyIn(request)]
+    except Exception:
+        return redirect('logout')
+
+    f = _filters(request)
+    items = _summary(codes, f)
+    company = ('ทุกบริษัท' if active == 'ALL'
+               else BaseCompany.objects.filter(code=active).values_list('name', flat=True).first() or active)
+    workbook = openpyxl.Workbook()
+    workbook.active.title = 'ยอดตามใบสั่งขาย'
+    _report_sheet(workbook.active, items, f, company)
+    _data_sheet(workbook.create_sheet('ข้อมูล'), items, f)
 
     response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     response['Content-Disposition'] = (

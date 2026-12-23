@@ -480,10 +480,14 @@ class SummaryPageTests(TestCase):
         self.assertEqual(response.status_code, 200)
         return response
 
+    def workbook(self, **params):
+        response = self.client.get(reverse('exportExcelSaleOrderSummary'), {**self.RANGE, **params})
+        return load_workbook(io.BytesIO(response.content))
+
     def excel(self, **params):
         response = self.client.get(reverse('exportExcelSaleOrderSummary'), {**self.RANGE, **params})
         self.assertEqual(response.status_code, 200)
-        rows = list(load_workbook(io.BytesIO(response.content)).active.iter_rows(values_only=True))
+        rows = list(load_workbook(io.BytesIO(response.content))['ข้อมูล'].iter_rows(values_only=True))
         head = rows.index(next(r for r in rows if r[0] == 'ใบสั่งขาย'))
         return [dict(zip(rows[head], r)) for r in rows[head + 1:]]
 
@@ -581,14 +585,41 @@ class SummaryPageTests(TestCase):
         # เลขที่ไม่อยู่ในรายการ (ลิงก์เดิมที่ค้นบางส่วน) ยังต้องเห็นว่ากำลังกรองอยู่
         self.assertContains(self.get(sale_no='00'), '<option value="00" data-customer="" selected>00 </option>', html=True)
 
-    def test_excel_table_starts_under_title(self):
+    def test_excel_data_sheet_starts_under_title(self):
         make_do(upsert_sale_item('SO-001', 101, 500), 'DO-1', 10)
         self.login()
-        response = self.client.get(reverse('exportExcelSaleOrderSummary'), self.RANGE)
-        sheet = load_workbook(io.BytesIO(response.content)).active
+        sheet = self.workbook()['ข้อมูล']
         self.assertEqual((sheet['A2'].value, sheet['A3'].value, sheet.freeze_panes), ('ใบสั่งขาย', 'SO-001', 'A3'))
         self.assertTrue(sheet['A2'].font.bold)
         self.assertEqual((sheet['F3'].number_format, sheet['K3'].number_format), ('#,##0.00', 'dd/mm/yyyy'))
+
+    def test_excel_first_sheet_looks_like_station_report(self):
+        stone = upsert_sale_item('SO-001', 1, 100, customer_code='C01', customer_name='ลูกค้า ก', product_name='หิน 3/4', unit_name='ตัน')
+        make_do(stone, 'DO-1', Decimal('120'), day=date(2026, 12, 10))
+        make_do(stone, 'DO-2', None, day=date(2026, 12, 12))
+        make_do(upsert_sale_item('SO-001', 2, None, customer_name='ลูกค้า ก', product_name='หินคลุก'), 'DO-3', Decimal('5'),
+                day=date(2026, 12, 2), status='cancel')
+        self.login()
+        book = self.workbook()
+        sheet = book.active
+        self.assertEqual(book.sheetnames, ['ยอดตามใบสั่งขาย', 'ข้อมูล'])
+        rows = [[c.value for c in row] for row in sheet.iter_rows()]
+        self.assertEqual(rows[0][0], 'MINE_A')
+        self.assertEqual(rows[1][0], 'รายงานยอดตามใบสั่งขาย  วันที่ส่ง 01/12/2026 - 31/12/2026')
+        self.assertEqual(rows[2], ['ใบสั่งขาย / หิน / ใบส่งของ', 'วันที่ส่ง', 'เหมือง', 'จำนวนสั่ง', 'ชั่งแล้ว', 'คงเหลือ', 'ยังไม่ชั่ง (ใบ)'])
+        self.assertEqual(rows[3][0], 'SO-001   ลูกค้า ก')  # หัวใบสั่งขายครั้งเดียวต่อใบ
+        self.assertEqual(rows[4], ['หิน 3/4 (ตัน)', None, None, 100, 120, -20, 1])
+        self.assertEqual([r[0] for r in rows[5:]], ['DO-2', 'DO-1', 'หินคลุก', 'DO-3'])
+        self.assertEqual((rows[5][1].date(), rows[6][4]), (date(2026, 12, 12), 120))
+        self.assertEqual(rows[7][3:6], [None, 5, None])  # ไม่รู้จำนวนที่สั่ง = ว่าง
+        self.assertEqual(rows[8][6], 'ฝ่ายขายยกเลิก แต่ชั่งแล้ว')
+        self.assertEqual(sheet['F5'].font.color.rgb, '00FF0000')  # ชั่งเกิน = แดง
+        self.assertEqual((sheet['D5'].number_format, sheet['B6'].number_format), ('#,##0.00', 'dd/mm/yyyy'))
+        self.assertEqual((sheet.freeze_panes, sheet.print_title_rows.replace('$', '')), ('A4', '1:3'))
+
+    def test_excel_all_companies_heading(self):
+        self.login('ALL')
+        self.assertEqual(self.workbook().active['A1'].value, 'ทุกบริษัท')
 
     def test_excel_time_is_linear(self):
         """เดิมไล่หาแถวสุดท้ายใหม่ทุกแถว : 2,000 แถวอ่าน cell หลายล้านครั้ง"""
@@ -626,6 +657,7 @@ class SummaryPageTests(TestCase):
     def test_excel_formula_text_is_text(self):
         make_do(upsert_sale_item('SO-001', 101, 500, customer_name='=1+1'), 'DO-1')
         self.login()
-        response = self.client.get(reverse('exportExcelSaleOrderSummary'), self.RANGE)
-        cells = [c for r in load_workbook(io.BytesIO(response.content)).active.iter_rows() for c in r if c.value == '=1+1']
-        self.assertEqual([c.data_type for c in cells], ['s'])
+        make_do(upsert_sale_item('=SO', 102, 500, product_name='=2+2'), '=DO')
+        cells = [c for sheet in self.workbook() for r in sheet.iter_rows() for c in r if str(c.value).startswith('=')]
+        self.assertEqual({c.value for c in cells}, {'=1+1', '=SO', '=SO   ', '=2+2', '=DO'})
+        self.assertEqual({c.data_type for c in cells}, {'s'})

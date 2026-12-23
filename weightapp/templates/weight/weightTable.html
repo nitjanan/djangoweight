@@ -23,14 +23,13 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
   .wt-station { display: inline-flex; align-items: center; gap: .4rem; padding: .2rem .7rem; border: 1px solid var(--bs-border-color, #dee2e6); border-radius: 1rem; background: var(--bs-card-bg, #fff); color: inherit; white-space: nowrap; }
   .wt-station:hover { border-color: #435ebe; color: inherit; }
   .wt-station .code { font-weight: 700; }
-  .wt-station .st { color: var(--bs-secondary-color, #6c757d); font-size: .8rem; }
   .wt-station .dot { width: .5rem; height: .5rem; border-radius: 50%; background: #adb5bd; }
   .wt-station .dot.success { background: #198754; }
   .wt-station .dot.warning { background: #ffc107; }
   .wt-station .dot.danger { background: #dc3545; }
   [data-bs-theme=dark] .wt-station:not(.is-active) { background: #1e1e2d; border-color: #35354f; color: #c2c2d9; }
   [data-bs-theme=dark] .wt-station:not(.is-active):hover { border-color: #6b83e0; }
-  .wt-station.is-active, .wt-station.is-active .st { background: #435ebe; border-color: #435ebe; color: #fff; }
+  .wt-station.is-active { background: #435ebe; border-color: #435ebe; color: #fff; }
 
   /* ===== Weight Table : layout ===== */
   .wt-card { border-radius: .75rem; }
@@ -249,7 +248,7 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
         <a class="wt-station{% if s.active %} is-active{% endif %}" href="{% url 'weightTable' %}{% if s.query %}?{{ s.query }}{% endif %}"{% if s.active %} aria-current="true"{% endif %}
            title="{% if s.active %}กดอีกครั้งเพื่อดูทุกตาชั่ง{% else %}ดูรายการชั่งเฉพาะ {{ s.code }}{% endif %} · สำรองข้อมูล: {{ s.status }}{% if s.last_seen %} · ส่งล่าสุด {{ s.last_seen|date:'d/m/Y H:i' }}{% endif %}">
           <span class="dot {{ s.status_class }}" aria-hidden="true"></span><span class="code">{{ s.code }}</span>
-          <span class="st">{{ s.status }}{% if s.pending %} · ค้าง {{ s.pending|intcomma }}{% endif %}</span>{% if s.active %}<i class="fas fa-xmark" aria-hidden="true"></i>{% endif %}
+          {% if s.active %}<i class="fas fa-xmark" aria-hidden="true"></i>{% endif %}
         </a>
         {% endfor %}
       </div>

@@ -157,7 +157,7 @@ class WeightTableStationTests(TestCase):
             Weight.objects.create(weight_id=wid, date=date(2026, 12, 20), bws_id=sid, base_weight_station_name='A1')
         Weight.objects.create(weight_id=4, date=date(2026, 12, 21), bws_id='A1V', base_weight_station_name='A1')
         self.tab = BaseVisible.objects.create(name='WeightTable', step=2)
-        WeightMirrorStationConfig.objects.create(station_code='A1V', enabled=False, last_pending=7)
+        WeightMirrorStationConfig.objects.create(station_code='A1V', enabled=False)
 
     def login(self, superuser=True):
         make = User.objects.create_superuser if superuser else User.objects.create_user
@@ -187,7 +187,7 @@ class WeightTableStationTests(TestCase):
         self.login()
         chips = {c['code']: c for c in self.get().context['stations']}
         self.assertEqual(sorted(chips), ['A1A', 'A1V'])
-        self.assertEqual((chips['A1V']['status'], chips['A1V']['pending']), ('ปิด', 7))
+        self.assertEqual(chips['A1V']['status'], 'ปิด')
         self.assertEqual(chips['A1A']['status'], 'ไม่มีตาราง')
 
     def test_chip_link_keeps_other_filters_and_drops_page(self):

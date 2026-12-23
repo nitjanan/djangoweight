@@ -175,7 +175,7 @@ def station_chips(company_in, params, now):
         chips.append({
             'code': code, 'active': code == selected, 'query': query.urlencode(),
             'status': status, 'status_class': STATUS_CLASS.get(status, 'secondary'),
-            'pending': cfg.last_pending if cfg else None, 'last_seen': cfg.last_seen_at if cfg else None,
+            'last_seen': cfg.last_seen_at if cfg else None,
         })
     return chips
 

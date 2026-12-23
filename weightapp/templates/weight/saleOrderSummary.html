@@ -15,6 +15,7 @@
   .so-table thead th { background: #f2f4f8; color: #475467; font-size: .85rem; white-space: nowrap; }
   .so-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .so-table .so-order th { background: rgba(67,94,190,.08); font-weight: 600; text-align: left; }
+  .so-table .so-order .latest { font-weight: 400; font-size: .88rem; margin-left: .75rem; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--bs-secondary-color, #6c757d); }
   .so-table .so-order .customer { font-weight: 400; margin-left: .75rem; }
   .so-table .so-do td { font-size: .88rem; color: var(--bs-secondary-color, #6c757d); border-bottom-style: dashed; }
   .so-table .so-do td:first-child { padding-left: 2.6rem; }
@@ -93,7 +94,7 @@
             {% for order in orders %}
             <tbody>
               <tr class="so-order">
-                <th colspan="6" scope="rowgroup">{{ order.sale_no }}<span class="customer">{{ order.customer_code|default:"" }} {{ order.customer_name|default:"" }}</span></th>
+                <th colspan="6" scope="rowgroup">{{ order.sale_no }}{# เรียงล่าสุดก่อนแล้ว ใบแรกจึงเป็นใบล่าสุด #}<span class="latest">ส่งล่าสุด {{ order.items.0.orders.0.delivery_date|date:"d/m/Y" }}</span><span class="customer">{{ order.customer_code|default:"" }} {{ order.customer_name|default:"" }}</span></th>
               </tr>
             </tbody>
             {% for item in order.items %}

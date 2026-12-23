@@ -534,6 +534,13 @@ class SummaryPageTests(TestCase):
         self.assertEqual((len(orders), sum(len(o['items']) for o in orders)), (25, 50))
         self.assertEqual(len(self.get(page=2).context['orders']), 1)
 
+    def test_page_shows_latest_delivery_of_sale_order(self):
+        make_do(upsert_sale_item('SO-001', 1, 10), 'DO-1', day=date(2026, 12, 2))
+        make_do(upsert_sale_item('SO-001', 2, 10), 'DO-2', day=date(2026, 12, 20))
+        self.login()
+        self.assertContains(self.get(), 'ส่งล่าสุด 20/12/2026', count=1)
+        self.assertNotContains(self.get(), 'ส่งล่าสุด 02/12/2026')
+
     def test_page_filters_customer_and_sale_no(self):
         make_do(upsert_sale_item('SO-001', 1, 10, customer_code='C01', customer_name='ก'), 'DO-1')
         make_do(upsert_sale_item('SO-002', 2, 10, customer_code='C02', customer_name='ข'), 'DO-2')

@@ -60,6 +60,8 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
   .btn-sales-daily:hover { background-color: #4a9fd6; color: #10242f; }
   .btn-sales-monthly, .btn-sales-monthly:disabled { background-color: #2e86c1; color: #fff; }
   .btn-sales-monthly:hover { background-color: #2874a6; color: #fff; }
+  .btn-approve { background-color: #af7ac5; color: #fff; }
+  .btn-approve:hover { background-color: #9b59b6; color: #fff; }
   .wt-plain { border: 1px solid var(--bs-border-color, #dee2e6); background: transparent; color: #475467; }
   .wt-plain i { color: #7c8db5; }
   .wt-plain:hover, .wt-plain:focus-visible { border-color: #435ebe; background: rgba(67,94,190,.06); color: #435ebe; }
@@ -362,7 +364,7 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
               {% endif %}
             </div>
             {% if is_approve_weight %}
-              <a href="{% url 'approveWeight' %}" class="btn wt-plain wt-btn wt-approve ms-auto"><i class="fa-solid fa-list-check"></i> ยืนยันการตรวจสอบ</a>
+              <a href="{% url 'approveWeight' %}" class="btn btn-approve rounded-pill wt-btn wt-approve ms-auto"><i class="fa-solid fa-list-check"></i> ยืนยันการตรวจสอบ</a>
             {% endif %}
           </div>
           {% if show_incomplete_panel %}

@@ -27,7 +27,8 @@ class WeightFilter(django_filters.FilterSet):
     mill_name = django_filters.CharFilter(field_name="mill_name", lookup_expr='icontains')
     site_name = django_filters.CharFilter(field_name="site_name", lookup_expr='icontains')
     scale_name =  django_filters.ModelChoiceFilter(field_name="scale_name", queryset = User.objects.filter(groups__name='scale'))
-
+    #รหัสตาชั่ง (W1A, W1V) มาจากแถบตาชั่งด้านบนหน้า Weight Table ; lc. แยกไม่ได้เพราะใช้ชื่อ W1 เหมือนกัน
+    bws = django_filters.CharFilter(field_name="bws", lookup_expr='exact')
 
     class Meta:
         model = Weight

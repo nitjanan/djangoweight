@@ -3,10 +3,12 @@
 from datetime import date
 
 from django.contrib.auth.models import User
+from django.http import QueryDict
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from weightapp.models import (BaseCompany, BaseVisible, BaseWeightStation, UserProfile, WeightMirror,
+from weightapp.models import (BaseCompany, BaseVisible, BaseWeightStation, BaseWeightType, UserProfile, Weight,
+                              WeightMirror,
                               WeightMirrorStationConfig)
 
 
@@ -138,3 +140,73 @@ class WeightMirrorDetailFieldTests(TestCase):
         raw = re.search(r'<script id="wm-fields" type="application/json">(.*?)</script>',
                         response.content.decode('utf-8'), re.S).group(1)
         self.assertIn(['น้ำหนักรถ', 'น้ำหนักเข้า'], json.loads(raw))
+
+
+@override_settings(STATICFILES_STORAGE='django.contrib.staticfiles.storage.StaticFilesStorage')
+class WeightTableStationTests(TestCase):
+    """แถบตาชั่งบนหน้า Weight Table : กดแล้วกรองตารางเฉพาะตาชั่งนั้น (?bws=)"""
+
+    def setUp(self):
+        self.a = BaseCompany.objects.create(code='MPA', name='บริษัท A')
+        self.b = BaseCompany.objects.create(code='MPB', name='บริษัท B')
+        kind = BaseWeightType.objects.create(name='ขาย')
+        for sid, comp in (('A1V', self.a), ('A1A', self.a), ('B1V', self.b)):
+            BaseWeightStation.objects.create(id=sid, company=comp, weight_type=kind)
+        # A1V กับ A1A ใช้ lc. เดียวกัน : ต้องแยกกันด้วย bws
+        for wid, sid in ((1, 'A1V'), (2, 'A1A'), (3, 'B1V')):
+            Weight.objects.create(weight_id=wid, date=date(2026, 12, 20), bws_id=sid, base_weight_station_name='A1')
+        Weight.objects.create(weight_id=4, date=date(2026, 12, 21), bws_id='A1V', base_weight_station_name='A1')
+        self.tab = BaseVisible.objects.create(name='WeightTable', step=2)
+        WeightMirrorStationConfig.objects.create(station_code='A1V', enabled=False, last_pending=7)
+
+    def login(self, superuser=True):
+        make = User.objects.create_superuser if superuser else User.objects.create_user
+        user = make(username='u', password='pw12345!')
+        profile = UserProfile.objects.create(user=user)
+        profile.company.add(self.a)
+        profile.visible.add(self.tab)
+        self.client.login(username='u', password='pw12345!')
+        session = self.client.session
+        session['company_code'] = 'MPA'
+        session.save()
+
+    def get(self, **params):
+        return self.client.get(reverse('weightTable'), params)
+
+    def ids(self, **params):
+        return sorted(w['weight_id'] for w in self.get(**params).context['weight'])
+
+    def test_filter_by_station(self):
+        self.login()
+        self.assertEqual(self.ids(), [1, 2, 4])
+        self.assertEqual(self.ids(bws='A1V'), [1, 4])
+        self.assertEqual(self.ids(bws='A1V', end_created='2026-12-20'), [1])
+        self.assertEqual(self.ids(bws='B1V'), [])          # ตาชั่งของบริษัทอื่น
+
+    def test_chips_show_company_stations_and_mirror_status(self):
+        self.login()
+        chips = {c['code']: c for c in self.get().context['stations']}
+        self.assertEqual(sorted(chips), ['A1A', 'A1V'])
+        self.assertEqual((chips['A1V']['status'], chips['A1V']['pending']), ('ปิด', 7))
+        self.assertEqual(chips['A1A']['status'], 'ไม่มีตาราง')
+
+    def test_chip_link_keeps_other_filters_and_drops_page(self):
+        self.login()
+        params = {'customer_name': 'ก', 'page': '2', 'edited': '1'}
+        chip = {c['code']: c for c in self.get(**params).context['stations']}['A1V']
+        self.assertEqual(QueryDict(chip['query']).dict(), {'customer_name': 'ก', 'bws': 'A1V'})
+        # กดตัวที่เลือกอยู่ซ้ำ = ยกเลิก
+        chip = {c['code']: c for c in self.get(bws='A1V', customer_name='ก').context['stations']}['A1V']
+        self.assertTrue(chip['active'])
+        self.assertEqual(QueryDict(chip['query']).dict(), {'customer_name': 'ก'})
+
+    def test_form_keeps_station(self):
+        self.login()
+        self.assertContains(self.get(bws='A1V'), '<input type="hidden" name="bws" value="A1V">', html=True)
+        self.assertNotContains(self.get(), 'name="bws"')
+
+    def test_normal_user_has_no_chips(self):
+        self.login(superuser=False)
+        response = self.get()
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'class="wt-stations"')

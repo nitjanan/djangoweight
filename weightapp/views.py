@@ -1766,7 +1766,13 @@ def weightTable(request):
     #แผงเที่ยวส่งออกที่กรอกข้อมูลไม่ครบ : โหลดแยกทีหลังผ่าน weightTableIncomplete
     show_incomplete_panel = _weightTableHasExportScope(active)
 
-    context = {'weight':weight,'filter':myFilter, 'weightTable_page':'active', 'is_view_weight' : is_view_weight(request.user), 'is_approve_weight' : is_approve_weight(request.user), 'is_scale' : is_scale(request.user), 'is_account' :is_account(request.user), 'is_port_biz' : is_port_biz, 'show_incomplete_panel' : show_incomplete_panel, 'edited_weight' : edited_weight, active :"active",}
+    #แถบตาชั่ง (กดแล้วกรองตาราง) พร้อมสถานะสำรองข้อมูล : เห็นเฉพาะ superuser เหมือนหน้าสำรองข้อมูลชั่ง
+    stations = []
+    if request.user.is_superuser:
+        from weightapp.views_weight_mirror_page import station_chips
+        stations = station_chips(company_in, request.GET, datetime.now())
+
+    context = {'stations': stations, 'weight':weight,'filter':myFilter, 'weightTable_page':'active', 'is_view_weight' : is_view_weight(request.user), 'is_approve_weight' : is_approve_weight(request.user), 'is_scale' : is_scale(request.user), 'is_account' :is_account(request.user), 'is_port_biz' : is_port_biz, 'show_incomplete_panel' : show_incomplete_panel, 'edited_weight' : edited_weight, active :"active",}
     return render(request, "weight/weightTable.html",context)
 
 @login_required(login_url='login')

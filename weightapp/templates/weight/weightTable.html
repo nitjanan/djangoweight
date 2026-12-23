@@ -17,6 +17,21 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
   .wt-table tbody tr.wt-edited.wt-flash { animation: wtEditedFlash 2.5s ease-in forwards; }
   @keyframes wtEditedFlash { 0%, 50% { outline-color: #ffc107; } 100% { outline-color: transparent; } }
 
+  /* แถบตาชั่งใต้ชื่อหน้า : กดเพื่อกรองตาราง ; จุดสี = สถานะสำรองข้อมูล */
+  .wt-stations { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .75rem; font-size: .85rem; }
+  .wt-stations .lead-in { color: var(--bs-secondary-color, #6c757d); margin-right: .15rem; }
+  .wt-station { display: inline-flex; align-items: center; gap: .4rem; padding: .2rem .7rem; border: 1px solid var(--bs-border-color, #dee2e6); border-radius: 1rem; background: var(--bs-card-bg, #fff); color: inherit; white-space: nowrap; }
+  .wt-station:hover { border-color: #435ebe; color: inherit; }
+  .wt-station .code { font-weight: 700; }
+  .wt-station .st { color: var(--bs-secondary-color, #6c757d); font-size: .8rem; }
+  .wt-station .dot { width: .5rem; height: .5rem; border-radius: 50%; background: #adb5bd; }
+  .wt-station .dot.success { background: #198754; }
+  .wt-station .dot.warning { background: #ffc107; }
+  .wt-station .dot.danger { background: #dc3545; }
+  [data-bs-theme=dark] .wt-station:not(.is-active) { background: #1e1e2d; border-color: #35354f; color: #c2c2d9; }
+  [data-bs-theme=dark] .wt-station:not(.is-active):hover { border-color: #6b83e0; }
+  .wt-station.is-active, .wt-station.is-active .st { background: #435ebe; border-color: #435ebe; color: #fff; }
+
   /* ===== Weight Table : layout ===== */
   .wt-card { border-radius: .75rem; }
   .wt-section-title { font-size: .875rem; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--bs-secondary-color, #6c757d); margin-bottom: .5rem; }
@@ -227,6 +242,18 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
 
     <!-- Basic Tables start -->
     <section class="section">
+      {% if stations %}
+      <div class="wt-stations">
+        <span class="lead-in"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i> ตาชั่ง</span>
+        {% for s in stations %}
+        <a class="wt-station{% if s.active %} is-active{% endif %}" href="{% url 'weightTable' %}{% if s.query %}?{{ s.query }}{% endif %}"{% if s.active %} aria-current="true"{% endif %}
+           title="{% if s.active %}กดอีกครั้งเพื่อดูทุกตาชั่ง{% else %}ดูรายการชั่งเฉพาะ {{ s.code }}{% endif %} · สำรองข้อมูล: {{ s.status }}{% if s.last_seen %} · ส่งล่าสุด {{ s.last_seen|date:'d/m/Y H:i' }}{% endif %}">
+          <span class="dot {{ s.status_class }}" aria-hidden="true"></span><span class="code">{{ s.code }}</span>
+          <span class="st">{{ s.status }}{% if s.pending %} · ค้าง {{ s.pending|intcomma }}{% endif %}</span>{% if s.active %}<i class="fas fa-xmark" aria-hidden="true"></i>{% endif %}
+        </a>
+        {% endfor %}
+      </div>
+      {% endif %}
       <!-- ตัวกรอง -->
       <div class="card wt-card wt-filter-card mb-3">
         <div class="card-body">
@@ -240,6 +267,7 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
           </div>
           <div id="wt-filter-body" class="collapse d-md-block{% if request.GET %} show{% endif %}">
             <form method="get" class="row g-2 align-items-end wt-filter mt-1 mt-md-0">
+              {% if request.GET.bws %}<input type="hidden" name="bws" value="{{ request.GET.bws }}">{% endif %}
               <div class="col-6 col-md-3 col-xl-2">
                 {{ filter.form.start_created|as_crispy_field }}
               </div>

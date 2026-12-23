@@ -1779,11 +1779,9 @@ def weightTable(request):
     #แผงเที่ยวส่งออกที่กรอกข้อมูลไม่ครบ : โหลดแยกทีหลังผ่าน weightTableIncomplete
     show_incomplete_panel = _weightTableHasExportScope(active)
 
-    #แถบตาชั่ง (กดแล้วกรองตาราง) พร้อมสถานะสำรองข้อมูล : เห็นเฉพาะ superuser เหมือนหน้าสำรองข้อมูลชั่ง
-    stations = []
-    if request.user.is_superuser:
-        from weightapp.views_weight_mirror_page import station_chips
-        stations = station_chips(company_in, request.GET, datetime.now())
+    #แถบตาชั่ง (กดแล้วกรองตาราง) พร้อมสถานะสำรองข้อมูล : ทุกคนที่เข้าหน้านี้เห็น เฉพาะตาชั่งของบริษัทที่เลือก
+    from weightapp.views_weight_mirror_page import station_chips
+    stations = station_chips(company_in, request.GET, datetime.now())
 
     #รายชื่อให้เลือกในช่องกรองต้นทาง/ปลายทาง
     mill_names = BaseMill.objects.exclude(mill_name__isnull = True).exclude(mill_name = '').order_by('mill_name').values_list('mill_name', flat=True)

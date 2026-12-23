@@ -213,11 +213,12 @@ class WeightTableStationTests(TestCase):
         self.assertContains(response, 'value="A1V"')
         self.assertNotContains(response, 'name="lc"')
 
-    def test_normal_user_has_no_chips(self):
+    def test_normal_user_sees_own_company_chips(self):
         self.login(superuser=False)
         response = self.get()
-        self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, 'class="wt-stations"')
+        self.assertContains(response, 'class="wt-stations"')
+        self.assertEqual([c['code'] for c in response.context['stations']], ['A1A', 'A1V'])
+        self.assertEqual(self.ids(bws='A1V'), [1, 4])
 
     def test_table_shows_bws_not_lc(self):
         self.login()

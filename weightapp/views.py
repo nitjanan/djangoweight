@@ -1516,7 +1516,7 @@ WEIGHT_TABLE_VALUES = ('is_apw', 'doc_id', 'do_doc_no', 'date', 'time_in', 'time
     'transport', 'carry_type_name', 'stone_type__base_stone_type_name', 'mill__mill_name', 'stone_desc', 'stone_color',
     'clean_type', 'scoop_name', 'site', 'site__base_site_name', 'site_name', 'note', 'weight_in', 'weight_out',
     'weight_total', 'q', 'origin_weight', 'origin_q', 'vat_type', 'oil_content', 'price_per_ton', 'amount', 'vat',
-    'amount_vat', 'base_weight_station_name', 'scale_name', 'bws__weight_type__id', 'weight_id')
+    'amount_vat', 'base_weight_station_name', 'scale_name', 'bws', 'bws__weight_type__id', 'weight_id')
 
 #คอลัมน์ export = ทุกฟิลด์ที่แสดง/แก้ไขได้ใน editWeightPort + editWeightSell + editWeightStock (รวมฟิลด์ซ้ำแค่ครั้งเดียว)
 #และฟิลด์ของหน้า weight/table เดิม (สถานะตรวจสอบ, เวลาเข้า/ออก, lc., ผู้ชั่ง) ที่ไม่มีในฟอร์มแก้ไขทั้งสามหน้า

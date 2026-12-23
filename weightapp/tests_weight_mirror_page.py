@@ -210,3 +210,9 @@ class WeightTableStationTests(TestCase):
         response = self.get()
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, 'class="wt-stations"')
+
+    def test_table_shows_bws_not_lc(self):
+        self.login()
+        response = self.get(bws='A1A')
+        self.assertContains(response, '<td class="nowrap wt-col-lc" data-label="bws">A1A</td>', html=True)
+        self.assertContains(response, '<span class="wt-compact-only wt-sub">A1A</span>', html=True)

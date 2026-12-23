@@ -9,7 +9,7 @@
   .so-card { border-radius: .75rem; }
   .so-section-title { font-size: .875rem; font-weight: 600; color: var(--bs-secondary-color, #6c757d); margin-bottom: .5rem; }
   .so-filter .form-label { font-size: .85rem; font-weight: 600; margin-bottom: .15rem; }
-  /* ช่องลูกค้าพิมพ์ค้นได้ (choices.js) : สูงเท่าช่องอื่น รายการกว้างพอให้เห็นชื่อเต็ม */
+  /* ช่องลูกค้าและใบสั่งขายพิมพ์ค้นได้ (choices.js) : สูงเท่าช่องอื่น รายการกว้างพอให้เห็นชื่อเต็ม */
   .so-filter .choices { margin-bottom: 0; font-size: 1rem; }
   .so-filter .choices__inner { display: flex; align-items: center; height: 38px; min-height: 0; padding: 0 28px 0 12px !important; border: 1px solid #dce7f1; border-radius: .25rem; background: #fff; }
   .so-filter .choices__list--single { width: 100%; min-width: 0; padding: 0; background: none; }
@@ -17,6 +17,9 @@
   .so-filter .choices__list--single .choices__item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .so-filter .choices__list--dropdown, .so-filter .choices__list[aria-expanded] { z-index: 20; width: max-content; min-width: 100%; max-width: min(30rem, 88vw); word-break: normal; overflow-wrap: break-word; }
   .so-filter .choices__list--dropdown .choices__item { padding: .45rem .75rem; font-size: .95rem; }
+  .so-filter > div { min-width: 0; } /* ชื่อยาวต้องไม่ดันช่องข้าง ๆ ให้แคบ */
+  .so-filter .so-sale .choices__list--dropdown { left: auto; right: 0; } /* อยู่ค่อนขวา กางไปทางซ้ายจึงไม่เลยขอบจอ */
+  @media (max-width: 767.98px) { .so-filter .choices__list--dropdown { width: 100% !important; } }
   .so-count { display: inline-block; margin-left: .35rem; padding: .15rem .55rem; border-radius: 1rem; font-size: .85rem; font-weight: 600; background: rgba(13,110,253,.1); color: var(--bs-primary, #0d6efd); }
   .so-order { border: 1px solid var(--bs-border-color, #dee2e6); border-radius: .5rem; padding: .85rem 1rem .5rem; margin-bottom: .75rem; }
   .so-item .stone .so-muted { white-space: nowrap; }
@@ -93,18 +96,21 @@
             <label class="form-label" for="so-to">ถึง</label>
             <input id="so-to" type="date" name="date_to" value="{{ f.date_to|date:'Y-m-d' }}" class="form-control">
           </div>
-          <div class="col-12 col-md-6 col-xl-3">
+          <div class="col-12 col-md-6 col-xl">
             <label class="form-label" for="so-customer" id="so-customer-label">ลูกค้า</label>
             <select id="so-customer" name="customer" class="form-select">
               <option value="">ทั้งหมด</option>
               {% for c in customers %}<option value="{{ c.customer_code }}"{% if f.customer == c.customer_code %} selected{% endif %}>{{ c.customer_code }} {{ c.customer_name|default:"" }}</option>{% endfor %}
             </select>
           </div>
-          <div class="col-12 col-md-6 col-xl-2">
-            <label class="form-label" for="so-no">เลขที่ใบสั่งขาย</label>
-            <input id="so-no" type="search" name="sale_no" value="{{ f.sale_no }}" class="form-control">
+          <div class="col-12 col-md-6 col-xl so-sale">
+            <label class="form-label" for="so-no" id="so-no-label">เลขที่ใบสั่งขาย</label>
+            <select id="so-no" name="sale_no" class="form-select">
+              <option value="">ทั้งหมด</option>
+              {% for s in sales %}<option value="{{ s.sale_no }}" data-customer="{{ s.customer_code|default:"" }}"{% if f.sale_no == s.sale_no %} selected{% endif %}>{{ s.sale_no }} {{ s.customer_name|default:"" }}</option>{% endfor %}
+            </select>
           </div>
-          <div class="col-12 col-md-6 col-xl-3 d-flex gap-2">
+          <div class="col-12 col-md-6 col-xl-auto d-flex gap-2">
             <button type="submit" class="btn btn-primary flex-fill"><i class="fa-solid fa-magnifying-glass"></i> ค้นหา</button>
             <a href="{% url 'exportExcelSaleOrderSummary' %}?{{ query }}" class="btn btn-success flex-fill"><i class="fa-solid fa-file-excel"></i> Excel</a>
           </div>
@@ -176,28 +182,52 @@
 {% block script %}
 <script src="{% static 'extensions/choices.js/public/assets/scripts/choices.min.js' %}"></script>
 <script>
-  // ช่องลูกค้า : กดเลือกจากรายการหรือพิมพ์ค้นชื่อ/รหัส ; โหลดไม่ได้ก็ยังเป็น dropdown ปกติ
-  if (window.Choices) {
-    var customer = document.getElementById('so-customer');
-    Array.prototype.forEach.call(customer.options, function (option) {
+  // ช่องลูกค้าและใบสั่งขาย : กดเลือกจากรายการหรือพิมพ์ค้น ; โหลดไม่ได้ก็ยังเป็น dropdown ปกติ
+  function searchable(select, placeholder, notFound) {
+    Array.prototype.forEach.call(select.options, function (option) {
       option.text = option.text.replace(/\u00a0/g, ' '); // ชื่อจาก k2m มีช่องว่างพิเศษ พิมพ์เว้นวรรคแล้วจะค้นไม่เจอ
       option.dataset.customProperties = option.value.replace(/-/g, ''); // ค้นรหัสโดยไม่พิมพ์ขีด
     });
-    new Choices(customer, {
+    var picker = new Choices(select, {
       searchFields: ['label', 'customProperties'],
-      fuseOptions: { threshold: 0, ignoreLocation: true, ignoreFieldNorm: true }, // ตรงตามที่พิมพ์ ไม่เดาคำใกล้เคียง และเรียงตามรหัส
-      searchResultLimit: 100,
+      fuseOptions: { threshold: 0, ignoreLocation: true, ignoreFieldNorm: true }, // ตรงตามที่พิมพ์ ไม่เดาคำใกล้เคียง และคงลำดับเดิม
+      searchResultLimit: 1000,
       shouldSort: false,
       itemSelectText: '',
-      labelId: 'so-customer-label',
-      searchPlaceholderValue: 'พิมพ์ชื่อหรือรหัสลูกค้า',
-      noResultsText: 'ไม่พบลูกค้าที่ค้นหา',
+      labelId: select.id + '-label',
+      searchPlaceholderValue: placeholder,
+      noResultsText: notFound,
     });
-    customer.closest('.choices').querySelector('input').removeAttribute('name'); // คำค้นไม่ต้องส่งไปกับฟอร์ม
+    var box = select.closest('.choices');
+    box.querySelector('input').removeAttribute('name'); // คำค้นไม่ต้องส่งไปกับฟอร์ม
     // choices.js กรองตอนปล่อยปุ่มเท่านั้น วางข้อความด้วยเมาส์จะไม่กรอง จึงแจ้งทุกครั้งที่ข้อความเปลี่ยน
-    customer.closest('.choices').addEventListener('input', function (event) {
+    box.addEventListener('input', function (event) {
       event.target.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
     });
+    return picker;
+  }
+
+  if (window.Choices) {
+    var customer = document.getElementById('so-customer'), saleNo = document.getElementById('so-no');
+    // เก็บก่อนสร้างช่องค้น เพราะ choices.js เหลือไว้ใน <select> เฉพาะตัวที่เลือก
+    var sales = Array.prototype.map.call(saleNo.options, function (option) {
+      return { value: option.value, label: option.text.replace(/\u00a0/g, ' '), customer: option.dataset.customer,
+               customProperties: option.value.replace(/-/g, '') };
+    });
+    searchable(customer, 'พิมพ์ชื่อหรือรหัสลูกค้า', 'ไม่พบลูกค้าที่ค้นหา');
+    var salePicker = searchable(saleNo, 'พิมพ์เลขที่หรือชื่อลูกค้า', 'ไม่พบใบสั่งขายที่ค้นหา');
+    // เลือกลูกค้าแล้ว เหลือเฉพาะใบของลูกค้านั้น ; ใบที่เลือกไว้เป็นของรายอื่นกลับเป็น "ทั้งหมด"
+    var showSales = function () {
+      var chosen = saleNo.value;
+      var list = sales.filter(function (s) { return !s.value || !customer.value || s.customer === customer.value || !s.customer; });
+      if (!list.some(function (s) { return s.value === chosen; })) chosen = '';
+      salePicker.clearStore();
+      salePicker.setChoices(list.map(function (s) {
+        return { value: s.value, label: s.label, customProperties: s.customProperties, selected: s.value === chosen };
+      }), 'value', 'label', true);
+    };
+    customer.addEventListener('change', showSales);
+    if (customer.value) showSales();
   }
 
   document.querySelectorAll('.so-item').forEach(function (btn) {

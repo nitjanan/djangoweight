@@ -568,6 +568,19 @@ class SummaryPageTests(TestCase):
         self.assertContains(self.get(customer='C99'), '<option value="C99" selected>C99 </option>', html=True)
         self.assertEqual(self.get(customer='C01').content.decode().count('value="C01"'), 1)
 
+    def test_page_lists_sale_numbers_to_pick(self):
+        make_do(upsert_sale_item('SO-001', 1, 10, customer_code='C01', customer_name='ก'), 'DO-1')
+        make_do(upsert_sale_item('SO-001', 2, 10, customer_code='C01', customer_name='ก'), 'DO-2')
+        make_do(upsert_sale_item('SO-002', 3, 10, customer_code='C02', customer_name='ข'), 'DO-3')
+        make_do(upsert_sale_item('SO-BBB', 4, 10), 'DO-4', comp='MINE_B')
+        self.login()
+        # กรองอยู่ก็ยังเห็นทุกใบ เลือกใบอื่นต่อได้ ; ไม่มีใบซ้ำและไม่มีของบริษัทอื่น
+        response = self.get(sale_no='SO-001')
+        self.assertEqual([s['sale_no'] for s in response.context['sales']], ['SO-002', 'SO-001'])
+        self.assertContains(response, '<option value="SO-001" data-customer="C01" selected>SO-001 ก</option>', html=True)
+        # เลขที่ไม่อยู่ในรายการ (ลิงก์เดิมที่ค้นบางส่วน) ยังต้องเห็นว่ากำลังกรองอยู่
+        self.assertContains(self.get(sale_no='00'), '<option value="00" data-customer="" selected>00 </option>', html=True)
+
     def test_excel_table_starts_under_title(self):
         make_do(upsert_sale_item('SO-001', 101, 500), 'DO-1', 10)
         self.login()

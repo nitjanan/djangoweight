@@ -104,6 +104,13 @@ def saleOrderSummary(request):
     # ลูกค้าที่เลือกไม่มีใบในช่วงนี้ : ยังต้องเห็นว่ากำลังกรองอยู่
     if f['customer'] and all(c['customer_code'] != f['customer'] for c in customers):
         customers.insert(0, {'customer_code': f['customer'], 'customer_name': ''})
+    sales = {}
+    for row in (sale_items_in_range(codes, f['date_from'], f['date_to']).order_by('-sale_no')
+                .values('sale_no', 'customer_code', 'customer_name').distinct()):
+        sales.setdefault(row['sale_no'], row)
+    sales = list(sales.values())
+    if f['sale_no'] and all(s['sale_no'] != f['sale_no'] for s in sales):
+        sales.insert(0, {'sale_no': f['sale_no'], 'customer_code': '', 'customer_name': ''})
     query = request.GET.copy()
     query.pop('page', None)
 
@@ -111,6 +118,7 @@ def saleOrderSummary(request):
         'page': page,
         'orders': page.object_list,
         'customers': customers,
+        'sales': sales,
         'f': f,
         'query': query.urlencode(),
         'saleOrderSummary_page': 'active',

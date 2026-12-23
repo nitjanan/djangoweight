@@ -525,6 +525,18 @@ class SummaryPageTests(TestCase):
         self.assertEqual([float(page[k]) for k in ('weighed', 'remaining', 'waiting')],
                          [row[k] for k in ('weighed', 'remaining', 'waiting')])
 
+    def test_page_percent(self):
+        for n, (sale_qty, weighed) in enumerate(((800, '799.9'), (100, '120'), (None, '5'), (0, '5'), (10, None))):
+            make_do(upsert_sale_item(f'SO-{n}', n, sale_qty), f'DO-{n}', weighed and Decimal(weighed))
+        self.login()
+        response = self.get()
+        percents = {o['sale_no']: o['items'][0]['percent'] for o in response.context['orders']}
+        # ปัดลง : ยังไม่ครบต้องไม่ขึ้น 100% ; ไม่รู้จำนวนที่สั่ง = ไม่มีเปอร์เซ็นต์
+        self.assertEqual(percents, {'SO-0': 99, 'SO-1': 120, 'SO-2': None, 'SO-3': None, 'SO-4': 0})
+        self.assertContains(response, 'width:100%')  # แถบไม่ยาวเกินกรอบแม้ชั่งเกิน
+        self.assertNotContains(response, 'width:120%')
+        self.assertContains(response, 'ไม่ทราบจำนวนที่สั่ง', count=1)
+
     def test_page_keeps_order_on_one_page(self):
         for n in range(26):
             for i in (1, 2):

@@ -76,6 +76,11 @@ def _summary(codes, f):
     return sale_order_summary(codes, f['date_from'], f['date_to'], customer_code=f['customer'], sale_no=f['sale_no'])
 
 
+def _percent(item):
+    """ชั่งแล้วกี่ % ของที่สั่ง ปัดลง (ยังไม่ครบต้องไม่ขึ้น 100) ; ไม่รู้จำนวนที่สั่งคืน None"""
+    return int(item['weighed'] * 100 / item['sale_qty']) if item['sale_qty'] else None
+
+
 @login_required(login_url='login')
 def saleOrderSummary(request):
     try:
@@ -88,6 +93,8 @@ def saleOrderSummary(request):
     orders = []
     for sale_no, items in groupby(_summary(codes, f), key=lambda r: r['sale_no']):
         items = list(items)
+        for item in items:
+            item['percent'] = _percent(item)
         orders.append({'sale_no': sale_no, 'customer_code': items[0]['customer_code'],
                        'customer_name': items[0]['customer_name'], 'items': items})
     page = Paginator(orders, PAGE_SIZE).get_page(request.GET.get('page'))

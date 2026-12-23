@@ -87,7 +87,7 @@
                 <th class="num">สั่ง</th>
                 <th class="num">ชั่งแล้ว</th>
                 <th class="num">คงเหลือ</th>
-                <th class="num">รอยอดชั่ง</th>
+                <th class="num">ยังไม่ชั่ง (ใบ)</th>
                 <th>หน่วย</th>
               </tr>
             </thead>
@@ -109,7 +109,7 @@
                 <td class="num">{% if item.sale_qty is None %}-{% else %}{{ item.sale_qty|floatformat:2|intcomma }}{% endif %}</td>
                 <td class="num">{{ item.weighed|floatformat:2|intcomma }}</td>
                 <td class="num total{% if item.remaining is not None and item.remaining < 0 %} over{% endif %}">{% if item.remaining is None %}-{% else %}{{ item.remaining|floatformat:2|intcomma }}{% endif %}</td>
-                <td class="num">{% if item.waiting %}{{ item.waiting }} ใบ{% else %}-{% endif %}</td>
+                <td class="num">{% if item.waiting %}{{ item.waiting }}{% else %}-{% endif %}</td>
                 <td>{{ item.unit_name|default:"" }}</td>
               </tr>
             </tbody>

@@ -37,7 +37,7 @@
     <option value="{{ value }}" {% if value == month %}selected{% endif %}>{{ label }}</option>
     {% endfor %}
   </select>
-  <button type="button" class="btn btn-sm wt-btn ubp-toggle" aria-expanded="false" aria-controls="ubp-body">
+  <button type="button" class="btn btn-sm wt-plain wt-btn ubp-toggle" aria-expanded="false" aria-controls="ubp-body">
     <i class="bi bi-chevron-down"></i>
     <span class="ubp-toggle-show">ดูรายการเที่ยว ({{ page.paginator.count|intcomma }})</span>
     <span class="ubp-toggle-hide">ซ่อนรายการเที่ยว</span>

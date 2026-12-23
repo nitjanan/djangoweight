@@ -54,19 +54,22 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
   .dl-btn { position: relative; overflow: hidden; }
   .dl-btn .dl-progress { position: absolute; left: 0; top: 0; height: 100%; width: 0%; background: rgba(255,255,255,.4); transition: width .1s; }
   .dl-btn .dl-percent { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-weight: bold; display: none; }
-  /* ปุ่มรายงานสีเดียวกันหมด ให้ปุ่ม "กรอง" เป็นสีเด่นปุ่มเดียวของหน้า */
-  .wt-btn { border: 1px solid var(--bs-border-color, #dee2e6); background: transparent; color: #475467; white-space: nowrap; font-size: .875rem; padding: .3rem .7rem; }
-  .wt-btn i { color: #7c8db5; }
-  .wt-btn:hover, .wt-btn:focus-visible, .wt-more[open] > .wt-btn { border-color: #435ebe; background: rgba(67,94,190,.06); color: #435ebe; }
-  .wt-btn:disabled { opacity: 1; color: #475467; border-color: #435ebe; }
-  .wt-btn .dl-progress { background: rgba(67,94,190,.18); }
+  /* wt-btn = ขนาดปุ่มบนแถบเครื่องมือ ; สีรายงานแต่ละตัวอยู่ที่ class สี ; wt-plain = ปุ่มสีเรียบ */
+  .wt-btn { white-space: nowrap; font-size: .875rem; padding: .3rem .7rem; }
+  .btn-sales-daily, .btn-sales-daily:disabled { background-color: #5dade2; color: #10242f; }
+  .btn-sales-daily:hover { background-color: #4a9fd6; color: #10242f; }
+  .btn-sales-monthly, .btn-sales-monthly:disabled { background-color: #2e86c1; color: #fff; }
+  .btn-sales-monthly:hover { background-color: #2874a6; color: #fff; }
+  .wt-plain { border: 1px solid var(--bs-border-color, #dee2e6); background: transparent; color: #475467; }
+  .wt-plain i { color: #7c8db5; }
+  .wt-plain:hover, .wt-plain:focus-visible { border-color: #435ebe; background: rgba(67,94,190,.06); color: #435ebe; }
+  html[data-bs-theme="dark"] .wt-plain { border-color: #35354f; color: #c2c2d9; }
+  html[data-bs-theme="dark"] .wt-plain:hover { border-color: #6b83e0; color: #fff; }
   .wt-more { position: relative; }
   .wt-more > summary { list-style: none; }
   .wt-more > summary::-webkit-details-marker { display: none; }
   .wt-more > .dropdown-menu { top: 100%; right: 0; left: auto; margin-top: .25rem; }
   @media (min-width: 768px) and (max-width: 1399.98px) { .wt-toolbar .wt-btn i, .wt-toolbar .wt-btn svg { display: none; } .wt-toolbar .wt-btn { font-size: .82rem; padding: .3rem .45rem; } .wt-toolbar, .wt-toolbar .wt-actions { gap: .35rem; } }
-  html[data-bs-theme="dark"] .wt-btn { border-color: #35354f; color: #c2c2d9; }
-  html[data-bs-theme="dark"] .wt-btn:hover, html[data-bs-theme="dark"] .wt-more[open] > .wt-btn { border-color: #6b83e0; color: #fff; }
 
   /* ตาราง */
   .wt-table-wrap { border: 1px solid var(--bs-border-color, #dee2e6); border-radius: .5rem; }
@@ -322,27 +325,27 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
           <!-- รายงาน / ดาวน์โหลด -->
           <div class="wt-toolbar">
             <div class="wt-actions">
-              <button type="button" id="wtb_download-btn" class="btn wt-btn dl-btn">
+              <button type="button" id="wtb_download-btn" class="btn btn-primary wt-btn dl-btn">
                 <span id="wtb_btn-text"><i class="fas fa-file-excel"></i> Export Excel</span>
                 <div id="wtb_btn-progress" class="dl-progress"></div>
                 <span id="wtb_btn-percent" class="dl-percent">0%</span>
               </button>
-              <button type="button" id="wt_download-btn" class="btn wt-btn dl-btn">
+              <button type="button" id="wt_download-btn" class="btn btn-info wt-btn dl-btn">
                 <span id="wt_btn-text"><i class="fas fa-file-export"></i> Weight to Express</span>
                 <div id="wt_btn-progress" class="dl-progress"></div>
                 <span id="wt_btn-percent" class="dl-percent">0%</span>
               </button>
-              <button type="button" id="sd_download-btn" class="btn wt-btn dl-btn">
+              <button type="button" id="sd_download-btn" class="btn btn-sales-daily wt-btn dl-btn">
                 <span id="sd_btn-text"><i class="fas fa-calendar-day"></i> ยอดขายหินรายวัน</span>
                 <div id="sd_btn-progress" class="dl-progress"></div>
                 <span id="sd_btn-percent" class="dl-percent">0%</span>
               </button>
-              <button type="button" id="sm_download-btn" class="btn wt-btn dl-btn">
+              <button type="button" id="sm_download-btn" class="btn btn-sales-monthly wt-btn dl-btn">
                 <span id="sm_btn-text"><i class="fas fa-calendar-alt"></i> ยอดขายหินรายเดือน</span>
                 <div id="sm_btn-progress" class="dl-progress"></div>
                 <span id="sm_btn-percent" class="dl-percent">0%</span>
               </button>
-              <button type="button" id="ts_download-btn" class="btn wt-btn dl-btn">
+              <button type="button" id="ts_download-btn" class="btn btn-success wt-btn dl-btn">
                 <span id="ts_btn-text"><i class="fas fa-truck"></i> รายงานค่าบรรทุก</span>
                 <div id="ts_btn-progress" class="dl-progress"></div>
                 <span id="ts_btn-percent" class="dl-percent">0%</span>
@@ -350,7 +353,7 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
               {% if request.user.is_superuser %}
               {# ใช้ details แทน dropdown ของ bootstrap : หน้านี้โหลด bootstrap 2 ชุด (base.html กับ app.js) กดแล้วเปิดปิดทันที #}
               <details class="wt-more">
-                <summary class="btn wt-btn dropdown-toggle">Fix Bug</summary>
+                <summary class="btn btn-outline-danger wt-btn dropdown-toggle">Fix Bug</summary>
                 <ul class="dropdown-menu show">
                   <li><a class="dropdown-item" href="{% url 'exportWeightFixBug' %}?{{request.GET.urlencode}}" download>Weight Fix Bug</a></li>
                   <li><a class="dropdown-item" href="{% url 'exportWeightHistoryFixBug' %}?{{request.GET.urlencode}}" download>Weight History Fix Bug</a></li>
@@ -359,7 +362,7 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
               {% endif %}
             </div>
             {% if is_approve_weight %}
-              <a href="{% url 'approveWeight' %}" class="btn wt-btn wt-approve ms-auto"><i class="fa-solid fa-list-check"></i> ยืนยันการตรวจสอบ</a>
+              <a href="{% url 'approveWeight' %}" class="btn wt-plain wt-btn wt-approve ms-auto"><i class="fa-solid fa-list-check"></i> ยืนยันการตรวจสอบ</a>
             {% endif %}
           </div>
           {% if show_incomplete_panel %}

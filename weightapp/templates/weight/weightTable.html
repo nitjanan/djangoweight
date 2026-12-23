@@ -293,6 +293,7 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
           </div>
           <div id="wt-filter-body" class="collapse d-md-block{% if request.GET %} show{% endif %}">
             <form method="get" class="row g-2 align-items-end wt-filter mt-1 mt-md-0">
+              {% if request.GET.bws %}<input type="hidden" name="bws" value="{{ request.GET.bws }}">{% endif %}
               <div class="col-6 col-md-3 col-xl-2">
                 {{ filter.form.start_created|as_crispy_field }}
               </div>
@@ -329,7 +330,7 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
                 {{ filter.form.scale_name|as_crispy_field }}
               </div>
               <div class="col-6 col-md-3 col-xl-2">
-                {{ filter.form.bws|as_crispy_field }}
+                {{ filter.form.lc|as_crispy_field }}
               </div>
               <div class="col-12 col-md-auto ms-md-auto d-flex gap-2 justify-content-end wt-filter-actions">
                 <a href="{% url 'weightTable' %}" class="btn btn-outline-secondary"><i class="fas fa-rotate-left"></i> ล้างค่า</a>

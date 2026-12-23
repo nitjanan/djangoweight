@@ -205,13 +205,18 @@ class WeightTableStationTests(TestCase):
         self.assertTrue(chip['active'])
         self.assertEqual(QueryDict(chip['query']).dict(), {'customer_name': 'ก'})
 
-    def test_form_keeps_station(self):
+    def test_lc_field_and_chip_work_together(self):
         self.login()
-        response = self.get(bws='A1V')
-        self.assertEqual(response.context['filter'].form['bws'].label, 'ตาชั่ง')
-        self.assertContains(response, 'name="bws"', count=1)
-        self.assertContains(response, 'value="A1V"')
-        self.assertNotContains(response, 'name="lc"')
+        Weight.objects.filter(weight_id=2).update(base_weight_station_name='A2')
+        self.assertEqual(self.ids(lc='A1'), [1, 4])
+        self.assertEqual(self.ids(lc='a'), [1, 2, 4])
+        self.assertEqual(self.ids(lc='A1', bws='A1A'), [])
+        response = self.get(lc='A1', bws='A1V')
+        self.assertEqual(response.context['filter'].form['lc'].label, 'lc.')
+        self.assertContains(response, 'name="lc" value="A1"')
+        # กด "กรอง" แล้วตาชั่งที่เลือกจากแถบต้องยังอยู่
+        self.assertContains(response, '<input type="hidden" name="bws" value="A1V">', html=True)
+        self.assertNotContains(self.get(), 'name="bws"')
 
     def test_normal_user_sees_own_company_chips(self):
         self.login(superuser=False)

@@ -1584,7 +1584,7 @@ WEIGHT_TABLE_EXPORT_NO_TEAM = 'ไม่ระบุทีม'
 WEIGHT_TABLE_EXPORT_ORIGIN_WEIGHT_MIN = Decimal('10.000')
 
 #ช่องกรองของหน้า Weight Table ที่ค้นด้วยข้อความ (icontains) ใช้ index ไม่ได้
-WEIGHT_TABLE_TEXT_FILTERS = ('doc_id', 'do_doc_no', 'customer_name', 'stone_type_name', 'car_registration_name', 'mill_name', 'site_name')
+WEIGHT_TABLE_TEXT_FILTERS = ('doc_id', 'do_doc_no', 'customer_name', 'stone_type_name', 'car_registration_name', 'mill_name', 'site_name', 'lc')
 
 def weightTableFilter(request, company_in):
     #ผู้เรียกใส่ .values(*WEIGHT_TABLE_VALUES) เอง เพราะ values นี้ join อีก 5 ตาราง ทำให้นับ/เรียงช้า

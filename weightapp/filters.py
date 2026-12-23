@@ -28,7 +28,8 @@ class WeightFilter(django_filters.FilterSet):
     mill_name = django_filters.CharFilter(method='filter_mill', widget=TextInput(attrs={'list':'wt-mills', 'autocomplete':'off'}))
     site_name = django_filters.CharFilter(method='filter_site', widget=TextInput(attrs={'list':'wt-sites', 'autocomplete':'off'}))
     scale_name =  django_filters.ModelChoiceFilter(field_name="scale_name", queryset = User.objects.filter(groups__name='scale'))
-    #รหัสตาชั่ง ใช้ทั้งช่องกรองและแถบตาชั่งหน้า Weight Table : W1V = เครื่องเดียว, W1 = ทั้ง W1A และ W1V
+    lc = django_filters.CharFilter(field_name="base_weight_station_name", lookup_expr='icontains')
+    #รหัสตาชั่ง (W1A, W1V) มาจากแถบตาชั่งหน้า Weight Table ; lc. แยกไม่ได้เพราะใช้ชื่อ W1 เหมือนกัน
     bws = django_filters.CharFilter(field_name="bws__id", lookup_expr='icontains')
 
     #หารหัสจากตารางหลักก่อน จะได้ไม่ต้อง join กับ weight (ล้านแถว)
@@ -56,6 +57,7 @@ WeightFilter.base_filters['car_registration_name'].label = 'ทะเบีย�
 WeightFilter.base_filters['stone_type_name'].label = 'ชนิดหิน'
 WeightFilter.base_filters['weight_type'].label = 'ประเภทชั่ง'
 WeightFilter.base_filters['vat_type'].label = 'vat'
+WeightFilter.base_filters['lc'].label = 'lc.'
 WeightFilter.base_filters['bws'].label = 'ตาชั่ง'
 WeightFilter.base_filters['mill_name'].label = 'ต้นทาง'
 WeightFilter.base_filters['site_name'].label = 'ปลายทาง'

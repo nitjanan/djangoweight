@@ -1583,11 +1583,19 @@ WEIGHT_TABLE_EXPORT_CARRY_SEND = 'ส่งให้'
 WEIGHT_TABLE_EXPORT_NO_TEAM = 'ไม่ระบุทีม'
 WEIGHT_TABLE_EXPORT_ORIGIN_WEIGHT_MIN = Decimal('10.000')
 
+#ช่องกรองของหน้า Weight Table ที่ค้นด้วยข้อความ (icontains) ใช้ index ไม่ได้
+WEIGHT_TABLE_TEXT_FILTERS = ('doc_id', 'do_doc_no', 'customer_name', 'stone_type_name', 'car_registration_name', 'mill_name', 'site_name')
+
 def weightTableFilter(request, company_in):
-    data = Weight.objects.filter(bws__company__code__in = company_in
-                ).values(*WEIGHT_TABLE_VALUES
-                ).order_by('-date','weight_id')
-    return WeightFilter(request.GET, queryset = data)
+    #ผู้เรียกใส่ .values(*WEIGHT_TABLE_VALUES) เอง เพราะ values นี้ join อีก 5 ตาราง ทำให้นับ/เรียงช้า
+    if any(request.GET.get(name) for name in WEIGHT_TABLE_TEXT_FILTERS):
+        #ค้นด้วยข้อความต้องอ่านทุกแถวของบริษัท : join ผ่านบริษัทให้ MySQL ใช้ index ของตาชั่ง (วัดแล้วเร็วกว่า bws_id IN)
+        data = Weight.objects.filter(bws__company__code__in = company_in)
+    else:
+        #หารหัสตาชั่งของบริษัทก่อน จะได้ไม่ต้อง join ตารางตาชั่ง/บริษัทกับ weight (ล้านแถว)
+        station_ids = list(BaseWeightStation.objects.filter(company__code__in = company_in).values_list('id', flat=True))
+        data = Weight.objects.filter(bws_id__in = station_ids)
+    return WeightFilter(request.GET, queryset = data.order_by('-date','weight_id'))
 
 @login_required(login_url='login')
 def exportExcelWeightTable(request):
@@ -1598,7 +1606,7 @@ def exportExcelWeightTable(request):
         return redirect('logout')
 
     #ใช้ queryset และตัวกรองชุดเดียวกับหน้า weight/table (ไม่แบ่งหน้า เอาทุกรายการที่ตรงตัวกรอง)
-    data = weightTableFilter(request, company_in).qs
+    data = weightTableFilter(request, company_in).qs.values(*WEIGHT_TABLE_VALUES)
 
     #write_only=True เขียนแบบ stream ทีละแถวโดยไม่เก็บทุกเซลล์ไว้ในหน่วยความจำ/โครงสร้างสไตล์แบบปกติ
     #เร็วกว่า Workbook() ปกติมากสำหรับไฟล์ที่มีหลายพันแถว
@@ -1741,8 +1749,8 @@ def weightTable(request):
     myFilter = weightTableFilter(request, company_in)
     data = myFilter.qs
 
-    #สร้าง page
-    p = Paginator(data, 10)
+    #สร้าง page : แบ่งหน้าด้วย weight_id อย่างเดียวก่อน แล้วค่อยดึงรายละเอียดเฉพาะแถวของหน้านั้น (ดูด้านล่าง)
+    p = Paginator(data.values_list('weight_id', flat=True), 10)
     page = request.GET.get('page')
 
     #กลับมาจากหน้าแก้ไข (?edited=<weight_id>) : ถ้าไม่ได้ระบุหน้า ให้เปิดหน้าที่มีรายการนั้น
@@ -1750,7 +1758,7 @@ def weightTable(request):
     edited_weight = None
     edited_id = request.GET.get('edited')
     if edited_id and edited_id.isdigit():
-        edited_weight = data.filter(weight_id=int(edited_id)).first()
+        edited_weight = data.filter(weight_id=int(edited_id)).values(*WEIGHT_TABLE_VALUES).first()
         if edited_weight and not page and edited_weight.get('date'):
             before = data.filter(
                 Q(date__gt=edited_weight['date']) |
@@ -1759,6 +1767,11 @@ def weightTable(request):
             page = before // p.per_page + 1
 
     weight = p.get_page(page)
+    page_ids = list(weight.object_list)
+    rows = {r['weight_id']: r for r in Weight.objects.filter(weight_id__in = page_ids).order_by().values(*WEIGHT_TABLE_VALUES)}
+    weight.object_list = [rows[i] for i in page_ids if i in rows]
+    #เลขหน้าที่แสดง (หน้าปัจจุบัน +-4) : ไม่วน page_range ทั้งหมดใน template เพราะมีเป็นหมื่นหน้า
+    page_window = range(max(1, weight.number - 4), min(p.num_pages, weight.number + 4) + 1)
 
     #ธุรกิจท่าเรือ (biz = 2) แสดงคอลัมน์ทีมและน้ำหนักสุทธิต้นทางเพิ่ม
     is_port_biz = BaseCompany.objects.filter(code = active, biz__id = 2).exists()
@@ -1772,7 +1785,7 @@ def weightTable(request):
         from weightapp.views_weight_mirror_page import station_chips
         stations = station_chips(company_in, request.GET, datetime.now())
 
-    context = {'stations': stations, 'weight':weight,'filter':myFilter, 'weightTable_page':'active', 'is_view_weight' : is_view_weight(request.user), 'is_approve_weight' : is_approve_weight(request.user), 'is_scale' : is_scale(request.user), 'is_account' :is_account(request.user), 'is_port_biz' : is_port_biz, 'show_incomplete_panel' : show_incomplete_panel, 'edited_weight' : edited_weight, active :"active",}
+    context = {'stations': stations, 'page_window': page_window, 'weight':weight,'filter':myFilter, 'weightTable_page':'active', 'is_view_weight' : is_view_weight(request.user), 'is_approve_weight' : is_approve_weight(request.user), 'is_scale' : is_scale(request.user), 'is_account' :is_account(request.user), 'is_port_biz' : is_port_biz, 'show_incomplete_panel' : show_incomplete_panel, 'edited_weight' : edited_weight, active :"active",}
     return render(request, "weight/weightTable.html",context)
 
 @login_required(login_url='login')

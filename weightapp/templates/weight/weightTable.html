@@ -503,10 +503,10 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
                 <li class="page-item"><a class="page-link" href="{% my_url weight.number|add:'-5' 'page' request.GET.urlencode %}">&hellip;</a></li>
               {% endif %}
 
-              {% for i in weight.paginator.page_range %}
+              {% for i in page_window %}
                 {% if weight.number == i %}
                   <li class="page-item active" aria-current="page"><span class="page-link">{{ i }}</span></li>
-                {% elif i > weight.number|add:'-5' and i < weight.number|add:'5' %}
+                {% else %}
                   <li class="page-item"><a class="page-link" href="{% my_url i 'page' request.GET.urlencode %}">{{ i }}</a></li>
                 {% endif %}
               {% endfor %}

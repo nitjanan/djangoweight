@@ -5,8 +5,10 @@ from io import BytesIO
 
 import openpyxl
 from django.contrib.auth.models import User
+from django.db import connection
 from django.http import QueryDict
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from weightapp.models import (BaseCompany, BaseVisible, BaseWeightStation, BaseWeightType, UserProfile, Weight,
@@ -238,3 +240,17 @@ class WeightTableStationTests(TestCase):
             self.assertIn('id="%s_download-btn"' % name, html)
         for name in ('exportWeightFixBug', 'exportWeightHistoryFixBug'):
             self.assertIn('href="%s?customer_name=' % reverse(name), html)
+
+    def test_page_loads_fast_queries_and_short_pager(self):
+        """ฐานจริงมีเป็นล้านแถว : นับและเรียงโดยไม่ join ตารางอื่น แล้วดึงรายละเอียดเฉพาะ 10 แถวของหน้า"""
+        self.login()
+        Weight.objects.bulk_create(Weight(weight_id=n, date=date(2026, 11, 1), bws_id='A1V') for n in range(1000, 1300))
+        with CaptureQueriesContext(connection) as queries:
+            response = self.get(page='15')
+        weight_sql = [q['sql'] for q in queries if 'FROM `weight` ' in q['sql'] or q['sql'].endswith('FROM `weight`')]
+        self.assertTrue(weight_sql)
+        for sql in weight_sql:
+            self.assertTrue(' JOIN ' not in sql or '`weight`.`weight_id` IN (' in sql, sql[:200])
+        self.assertEqual([w['weight_id'] for w in response.context['weight']], list(range(1137, 1147)))
+        self.assertEqual(list(response.context['page_window']), list(range(11, 20)))
+        self.assertEqual(response.context['weight'].paginator.count, 303)

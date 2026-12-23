@@ -62,7 +62,7 @@ _EXTRA_LABELS = {
     'sack': 'จำนวนกระสอบ', 'price_up': 'ค่าขึ้น', 'price_down': 'ค่าลง', 'price_up_total': 'ค่าขึ้นรวม',
     'price_down_total': 'ค่าลงรวม', 'freight_cost_total': 'ค่าบรรทุกรวม', 'exp_bill': 'บิลส่งออก',
     'exp_change': 'เปลี่ยนแปลง (ส่งออก)', 'exp_remission': 'ลดหย่อน (ส่งออก)', 'exp_note': 'หมายเหตุส่งออก',
-    'exp_type': 'ประเภทส่งออก', 'bws': 'รหัสตาชั่ง',
+    'exp_type': 'ประเภทส่งออก', 'base_weight_station_name': 'lc.',
 }
 
 # คีย์ของตาชั่งที่ไม่มีใน server (มีเฉพาะในตาชั่ง)

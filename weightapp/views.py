@@ -1519,7 +1519,7 @@ WEIGHT_TABLE_VALUES = ('is_apw', 'doc_id', 'do_doc_no', 'date', 'time_in', 'time
     'amount_vat', 'base_weight_station_name', 'scale_name', 'bws', 'bws__weight_type__id', 'weight_id')
 
 #คอลัมน์ export = ทุกฟิลด์ที่แสดง/แก้ไขได้ใน editWeightPort + editWeightSell + editWeightStock (รวมฟิลด์ซ้ำแค่ครั้งเดียว)
-#และฟิลด์ของหน้า weight/table เดิม (สถานะตรวจสอบ, เวลาเข้า/ออก, lc., ผู้ชั่ง) ที่ไม่มีในฟอร์มแก้ไขทั้งสามหน้า
+#และฟิลด์ของหน้า weight/table เดิม (สถานะตรวจสอบ, เวลาเข้า/ออก, ตาชั่ง, ผู้ชั่ง) ที่ไม่มีในฟอร์มแก้ไขทั้งสามหน้า
 #format: (key ใน values(), หัวคอลัมน์, excel number_format หรือ None)
 WEIGHT_TABLE_EXPORT_COLUMNS = (
     ('is_apw', Weight._meta.get_field('is_apw').verbose_name, None),                 # weight/table เดิม
@@ -1559,7 +1559,7 @@ WEIGHT_TABLE_EXPORT_COLUMNS = (
     ('amount', 'จำนวนเงิน', '#,##0.00'),                                               # editWeightPort, editWeightSell
     ('vat', 'vat 7%', '#,##0.00'),                                                     # editWeightPort, editWeightSell
     ('amount_vat', 'จำนวนเงินสุทธิ', '#,##0.00'),                                       # editWeightPort, editWeightSell
-    ('base_weight_station_name', 'lc.', None),                                         # weight/table เดิม
+    ('bws', 'ตาชั่ง', None),                                                           # weight/table (รหัสตาชั่ง แทน lc. เดิม)
     ('scale_name', 'ผู้ชั่ง', None),                                                     # weight/table เดิม
 )
 

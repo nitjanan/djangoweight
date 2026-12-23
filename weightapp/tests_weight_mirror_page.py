@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """หน้า "สำรองข้อมูลชั่ง" (weight/mirror/) : views_weight_mirror_page.py"""
 from datetime import date
+from io import BytesIO
 
+import openpyxl
 from django.contrib.auth.models import User
 from django.http import QueryDict
 from django.test import TestCase, override_settings
@@ -181,6 +183,7 @@ class WeightTableStationTests(TestCase):
         self.assertEqual(self.ids(), [1, 2, 4])
         self.assertEqual(self.ids(bws='A1V'), [1, 4])
         self.assertEqual(self.ids(bws='A1V', end_created='2026-12-20'), [1])
+        self.assertEqual(self.ids(bws='a1'), [1, 2, 4])     # พิมพ์แค่บางส่วน = ทุกเครื่องที่ตรง
         self.assertEqual(self.ids(bws='B1V'), [])          # ตาชั่งของบริษัทอื่น
 
     def test_chips_show_company_stations_and_mirror_status(self):
@@ -202,8 +205,11 @@ class WeightTableStationTests(TestCase):
 
     def test_form_keeps_station(self):
         self.login()
-        self.assertContains(self.get(bws='A1V'), '<input type="hidden" name="bws" value="A1V">', html=True)
-        self.assertNotContains(self.get(), 'name="bws"')
+        response = self.get(bws='A1V')
+        self.assertEqual(response.context['filter'].form['bws'].label, 'ตาชั่ง')
+        self.assertContains(response, 'name="bws"', count=1)
+        self.assertContains(response, 'value="A1V"')
+        self.assertNotContains(response, 'name="lc"')
 
     def test_normal_user_has_no_chips(self):
         self.login(superuser=False)
@@ -214,5 +220,13 @@ class WeightTableStationTests(TestCase):
     def test_table_shows_bws_not_lc(self):
         self.login()
         response = self.get(bws='A1A')
-        self.assertContains(response, '<td class="nowrap wt-col-lc" data-label="bws">A1A</td>', html=True)
+        self.assertContains(response, '<td class="nowrap wt-col-lc" data-label="ตาชั่ง">A1A</td>', html=True)
         self.assertContains(response, '<span class="wt-compact-only wt-sub">A1A</span>', html=True)
+
+    def test_excel_shows_station_code(self):
+        self.login()
+        response = self.client.get(reverse('exportExcelWeightTable'), {'bws': 'A1A'})
+        data = b''.join(response.streaming_content) if response.streaming else response.content
+        rows = list(openpyxl.load_workbook(BytesIO(data)).active.iter_rows(values_only=True))
+        self.assertNotIn('lc.', rows[0])
+        self.assertEqual([r[rows[0].index('ตาชั่ง')] for r in rows[1:]], ['A1A'])

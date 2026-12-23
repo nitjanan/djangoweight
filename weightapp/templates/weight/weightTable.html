@@ -105,7 +105,7 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
   /* ===== โหมดกระชับ (compact) : ให้เห็นทุกคอลัมน์ถึงปุ่มแก้ไขโดยไม่ต้องเลื่อนแนวนอน =====
      ใช้เมื่อพื้นที่ตารางแคบ : sidebar เต็ม + จอ 1200-1919px  หรือ  sidebar ย่อ + จอ 1200-1599px
      - ซ่อนคอลัมน์ # (สถานะเป็นจุดสีหน้าเลขที่ชั่ง)
-     - ซ้อน 2 บรรทัดในช่องเดียว : ต้นทาง/ปลายทาง, ลูกค้า/หิน, ทะเบียนรถ/ทีม, นน.เข้า/ออก, ผู้ชั่ง/bws
+     - ซ้อน 2 บรรทัดในช่องเดียว : ต้นทาง/ปลายทาง, ลูกค้า/หิน, ทะเบียนรถ/ทีม, นน.เข้า/ออก, ผู้ชั่ง/ตาชั่ง
      - เวลาเข้า-ออกแสดงแค่ ชม:นาที (เต็มอยู่ใน tooltip) */
   .wt-compact-only { display: none; }
   .wt-dot { width: .55rem; height: .55rem; border-radius: 50%; margin-right: .35rem; vertical-align: middle; }
@@ -268,7 +268,6 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
           </div>
           <div id="wt-filter-body" class="collapse d-md-block{% if request.GET %} show{% endif %}">
             <form method="get" class="row g-2 align-items-end wt-filter mt-1 mt-md-0">
-              {% if request.GET.bws %}<input type="hidden" name="bws" value="{{ request.GET.bws }}">{% endif %}
               <div class="col-6 col-md-3 col-xl-2">
                 {{ filter.form.start_created|as_crispy_field }}
               </div>
@@ -297,7 +296,7 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
                 {{ filter.form.scale_name|as_crispy_field }}
               </div>
               <div class="col-6 col-md-3 col-xl-2">
-                {{ filter.form.lc|as_crispy_field }}
+                {{ filter.form.bws|as_crispy_field }}
               </div>
               <div class="col-12 col-md-auto ms-md-auto d-flex gap-2 justify-content-end">
                 <a href="{% url 'weightTable' %}" class="btn btn-outline-secondary"><i class="fas fa-rotate-left"></i> ล้างค่า</a>
@@ -397,8 +396,8 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
                   {% if is_port_biz %}
                   <th class="text-end wt-th-wrap">นน.สุทธิต้นทาง</th>
                   {% endif %}
-                  <th class="wt-col-lc">bws</th>
-                  <th>ผู้ชั่ง<span class="wt-compact-only"> / bws</span></th>
+                  <th class="wt-col-lc">ตาชั่ง</th>
+                  <th>ผู้ชั่ง<span class="wt-compact-only"> / ตาชั่ง</span></th>
                   <th class="text-center">แก้ไข</th>
                 </tr>
               </thead>
@@ -446,7 +445,7 @@ href="{% static 'extensions/datatables.net-bs5/css/dataTables.bootstrap5.min.css
                     {% endif %}
                   </td>
                   {% endif %}
-                  <td class="nowrap wt-col-lc" data-label="bws">{{i.bws}}</td>
+                  <td class="nowrap wt-col-lc" data-label="ตาชั่ง">{{i.bws}}</td>
                   <td class="nowrap wt-scale" data-label="ผู้ชั่ง">{{i.scale_name}}<span class="wt-compact-only wt-sub">{{i.bws}}</span></td>
                   {# superuser, ผู้ชั่งรายการชั่งนั้นๆ และ group = account สามารถแก้ไขได้ #}
                   <td class="text-center wt-edit">{% if is_scale and request.user.first_name == i.scale_name or request.user.is_superuser or is_account %}<a href="{% url 'editWeight' i.bws__weight_type__id i.weight_id %}?next={{ request.get_full_path|urlencode:'' }}" class="btn btn-outline-secondary btn-sm nowrap" title="แก้ไข"><i class="fas fa-pen-to-square"></i><span class="wt-edit-text"> แก้ไข</span></a>{% endif %}</td>

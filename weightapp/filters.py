@@ -23,12 +23,11 @@ class WeightFilter(django_filters.FilterSet):
     car_registration_name = django_filters.CharFilter(field_name="car_registration_name", lookup_expr='icontains')
     weight_type =  django_filters.ModelChoiceFilter(field_name="bws__weight_type", queryset= BaseWeightType.objects.all())
     vat_type =  django_filters.ModelChoiceFilter(field_name="bws__vat_type", queryset= BaseVatType.objects.all())
-    lc = django_filters.CharFilter(field_name="base_weight_station_name", lookup_expr='icontains')
     mill_name = django_filters.CharFilter(field_name="mill_name", lookup_expr='icontains')
     site_name = django_filters.CharFilter(field_name="site_name", lookup_expr='icontains')
     scale_name =  django_filters.ModelChoiceFilter(field_name="scale_name", queryset = User.objects.filter(groups__name='scale'))
-    #รหัสตาชั่ง (W1A, W1V) มาจากแถบตาชั่งด้านบนหน้า Weight Table ; lc. แยกไม่ได้เพราะใช้ชื่อ W1 เหมือนกัน
-    bws = django_filters.CharFilter(field_name="bws", lookup_expr='exact')
+    #รหัสตาชั่ง ใช้ทั้งช่องกรองและแถบตาชั่งหน้า Weight Table : W1V = เครื่องเดียว, W1 = ทั้ง W1A และ W1V
+    bws = django_filters.CharFilter(field_name="bws__id", lookup_expr='icontains')
 
     class Meta:
         model = Weight
@@ -46,7 +45,7 @@ WeightFilter.base_filters['car_registration_name'].label = 'ทะเบีย�
 WeightFilter.base_filters['stone_type_name'].label = 'ชนิดหิน'
 WeightFilter.base_filters['weight_type'].label = 'ประเภทชั่ง'
 WeightFilter.base_filters['vat_type'].label = 'vat'
-WeightFilter.base_filters['lc'].label = 'lc.'
+WeightFilter.base_filters['bws'].label = 'ตาชั่ง'
 WeightFilter.base_filters['mill_name'].label = 'ต้นทาง'
 WeightFilter.base_filters['site_name'].label = 'ปลายทาง'
 WeightFilter.base_filters['scale_name'].label = 'ผู้ชั่ง'

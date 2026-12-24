@@ -1331,6 +1331,50 @@ class WeightDelivery(models.Model):
     def __str__(self):
         return str(self.id)
 	
+class SaleOrderItem(models.Model):
+    """item ของใบสั่งขายจาก k2m : 1 แถวต่อ 1 รายการหิน (saleItemId) ; 1 item ออกใบส่งของได้หลายใบ
+
+    ใบสั่งขายเดียวมีหินชนิดเดียวกันได้หลายแถว ห้ามรวมหรือจับคู่ด้วย product_code
+    การสร้าง/ผูก และการคำนวณยอดอยู่ใน sale_order.py ที่เดียว
+    """
+    sale_no = models.CharField(max_length=50, verbose_name="เลขที่ใบสั่งขาย")
+    # k2m ส่งเป็นตัวเลข แต่ตาชั่งส่งต่อเป็นข้อความ จึงเก็บเป็นข้อความเสมอ
+    sale_item_id = models.CharField(max_length=50, verbose_name="รหัสรายการในใบสั่งขาย")
+    sale_qty = models.DecimalField(blank=True, null=True, decimal_places=3, max_digits=10, verbose_name="จำนวนที่สั่ง")
+    unit_name = models.CharField(max_length=20, blank=True, null=True)
+    product_code = models.CharField(max_length=20, blank=True, null=True)
+    product_name = models.CharField(max_length=255, blank=True, null=True)
+    customer_code = models.CharField(max_length=20, blank=True, null=True, db_index=True)
+    customer_name = models.CharField(max_length=255, blank=True, null=True)
+
+    class Meta:
+        db_table = 'sale_order_item'
+        ordering = ['id']
+        verbose_name = 'รายการในใบสั่งขาย'
+        verbose_name_plural = 'ข้อมูลรายการในใบสั่งขาย'
+        constraints = [
+            models.UniqueConstraint(fields=['sale_no', 'sale_item_id'], name='uniq_sale_order_item'),
+        ]
+
+    def __str__(self):
+        return f'{self.sale_no} / {self.sale_item_id}'
+
+
+class SaleOrderBackfillDay(models.Model):
+    """วันที่ส่งของที่ดึง k2m มาผูกใบเก่ากับใบสั่งขายแล้ว ดู sale_order_backfill.py"""
+    delivery_date = models.DateField(unique=True)
+    is_done = models.BooleanField(default=False)  # ดึงครบทุกบริษัท
+    tries = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'sale_order_backfill_day'
+        ordering = ['-delivery_date']
+
+    def __str__(self):
+        return str(self.delivery_date)
+
+
 class DeliveryOrder(models.Model):
     delivery_date = models.DateField(
         null=True,
@@ -1373,6 +1417,10 @@ class DeliveryOrder(models.Model):
     comp_code = models.CharField(max_length=20, blank=False, null=True, db_index=True)
     # k2m creditType: "cash" = เงินสด, "credit-day" = เงินเชื่อ (ใช้ติ๊ก "จ่าย" ตอนอ้างใบส่งของ ทั้งหน้าเว็บและโปรแกรมตาชั่ง)
     credit_type = models.CharField(max_length=20, blank=True, null=True)
+    # item ของใบสั่งขาย (k2m saleNo + saleItemId) ; ว่าง = ใบเก่าที่ยังไม่ผูก หรือ k2m ไม่ส่งมา
+    sale_order_item = models.ForeignKey(
+        SaleOrderItem, on_delete=models.PROTECT, blank=True, null=True, related_name='delivery_orders'
+    )
     v_stamp = models.DateTimeField(auto_now=True)
 
     class Meta:

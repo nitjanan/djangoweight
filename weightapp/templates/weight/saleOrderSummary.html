@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+{% load static %}
+{% load humanize %}
+
+{% block css %}
+<link rel="stylesheet" href="{% static 'extensions/choices.js/public/assets/styles/choices.min.css' %}">
+<style>
+  /* หน้า "ยอดตามใบสั่งขาย" : หน้าตาตามหน้า "สำรองข้อมูลชั่ง" */
+  .so-card { border-radius: .75rem; }
+  .so-section-title { font-size: .875rem; font-weight: 600; color: var(--bs-secondary-color, #6c757d); margin-bottom: .5rem; }
+  .so-filter .form-label { font-size: .85rem; font-weight: 600; margin-bottom: .15rem; }
+  /* ช่องลูกค้าและใบสั่งขายพิมพ์ค้นได้ (choices.js) : สูงเท่าช่องอื่น รายการกว้างพอให้เห็นชื่อเต็ม */
+  .so-filter .choices { margin-bottom: 0; font-size: 1rem; }
+  .so-filter .choices__inner { display: flex; align-items: center; height: 38px; min-height: 0; padding: 0 28px 0 12px !important; border: 1px solid #dce7f1; border-radius: .25rem; background: #fff; }
+  .so-filter .choices__list--single { width: 100%; min-width: 0; padding: 0; background: none; }
+  .so-filter .choices__placeholder { opacity: 1; } /* "ทั้งหมด" เป็นค่าที่เลือกได้ ไม่ใช่คำใบ้ */
+  .so-filter .choices__list--single .choices__item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .so-filter .choices__list--dropdown, .so-filter .choices__list[aria-expanded] { z-index: 20; width: max-content; min-width: 100%; max-width: min(30rem, 88vw); word-break: normal; overflow-wrap: break-word; }
+  .so-filter .choices__list--dropdown .choices__item { padding: .45rem .75rem; font-size: .95rem; }
+  .so-filter > div { min-width: 0; } /* ชื่อยาวต้องไม่ดันช่องข้าง ๆ ให้แคบ */
+  .so-filter .so-sale .choices__list--dropdown { left: auto; right: 0; } /* อยู่ค่อนขวา กางไปทางซ้ายจึงไม่เลยขอบจอ */
+  @media (max-width: 767.98px) { .so-filter .choices__list--dropdown { width: 100% !important; } }
+  .so-count { display: inline-block; margin-left: .35rem; padding: .15rem .55rem; border-radius: 1rem; font-size: .85rem; font-weight: 600; background: rgba(13,110,253,.1); color: var(--bs-primary, #0d6efd); }
+  .so-order { border: 1px solid var(--bs-border-color, #dee2e6); border-radius: .5rem; padding: .85rem 1rem .5rem; margin-bottom: .75rem; }
+  .so-item .stone .so-muted { white-space: nowrap; }
+  .so-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .1rem 1rem; }
+  .so-head .customer { font-size: 1.05rem; font-weight: 700; color: var(--bs-heading-color, #25396f); }
+  .so-muted { font-size: .88rem; color: var(--bs-secondary-color, #6c757d); font-variant-numeric: tabular-nums; }
+  .so-item { display: grid; grid-template-columns: 13rem minmax(0, 1fr) 9rem 6rem; gap: .25rem 1.5rem; align-items: center; width: calc(100% + 1rem); margin: .35rem -.5rem 0; padding: .5rem; border: 0; border-radius: .375rem; background: none; color: inherit; text-align: left; }
+  .so-item:hover { background: rgba(67,94,190,.06); }
+  .so-item > span { min-width: 0; }
+  .so-item .stone { font-weight: 600; }
+  .so-item .stone .so-muted { display: block; padding-left: 1.35rem; font-weight: 400; }
+  .so-item .fa-chevron-right { width: 1rem; margin-right: .35rem; font-size: .75rem; transition: transform .15s; }
+  .so-item[aria-expanded="true"] .fa-chevron-right { transform: rotate(90deg); }
+  .so-item .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .so-item .num .so-muted { display: block; }
+  .so-item .remaining { font-size: 1.15rem; font-weight: 700; }
+  .so-bar { display: block; height: .5rem; margin-top: .3rem; border-radius: .25rem; overflow: hidden; background: rgba(67,94,190,.14); }
+  .so-bar > span { display: block; height: 100%; background: #435ebe; }
+  .so-bar.over > span { background: #b02a37; }
+  .so-wait { display: inline-block; padding: .05rem .55rem; border-radius: 1rem; background: #fff3cd; color: #7a5200; font-size: .9rem; font-weight: 600; white-space: nowrap; }
+  .so-dos { margin: .25rem 0 .5rem; overflow-x: auto; }
+  .so-dos table { margin: 0; font-size: .9rem; }
+  .so-dos th, .so-dos td { padding: .35rem .6rem; white-space: nowrap; }
+  .so-dos th { font-size: .82rem; background: #f2f4f8; color: #475467; }
+  .so-dos .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .over { color: #b02a37; }
+  @media (max-width: 767.98px) {
+    .so-item { grid-template-columns: minmax(0, 1fr) auto auto; gap: .5rem 1rem; }
+    .so-item .progress-cell { grid-column: 1 / -1; order: 1; }
+  }
+  .so-empty { text-align: center; color: var(--bs-secondary-color, #6c757d); padding: 2.5rem 1rem !important; }
+  html[data-bs-theme="dark"] .so-filter .choices__inner,
+  html[data-bs-theme="dark"] .so-filter .choices__list--dropdown,
+  html[data-bs-theme="dark"] .so-filter .choices__list--dropdown .choices__list,
+  html[data-bs-theme="dark"] .so-filter .choices__input { background: #1b1b29 !important; border-color: #35354f; color: #c2c2d9; }
+  html[data-bs-theme="dark"] .so-filter .choices__list--dropdown .choices__item.is-highlighted { background: #35354f; }
+  html[data-bs-theme="dark"] .so-filter .choices:not(.is-open)::after { border-top-color: #c2c2d9; }
+  html[data-bs-theme="dark"] .so-filter .choices.is-open::after { border-bottom-color: #c2c2d9; }
+  html[data-bs-theme="dark"] .so-order { border-color: #3a3f52; }
+  html[data-bs-theme="dark"] .so-head .customer { color: #dfe4f5; }
+  html[data-bs-theme="dark"] .so-muted { color: #a3a9b8; }
+  html[data-bs-theme="dark"] .so-dos th { background: #2b2f3a; color: #c2c7d0; }
+  html[data-bs-theme="dark"] .over { color: #ea868f; }
+  html[data-bs-theme="dark"] .so-bar { background: rgba(255,255,255,.14); }
+  html[data-bs-theme="dark"] .so-bar > span { background: #7d95ea; }
+  html[data-bs-theme="dark"] .so-bar.over > span { background: #ea868f; }
+  html[data-bs-theme="dark"] .so-wait { background: rgba(255,193,7,.2); color: #ffda6a; }
+</style>
+{% endblock %}
+
+{% block content %}
+<header class="mb-3">
+  <a href="#" class="burger-btn d-block d-xl-none">
+    <i class="bi bi-justify fs-3"></i>
+  </a>
+</header>
+
+<div class="page-heading">
+  <div class="page-title">
+    <h3>ยอดตามใบสั่งขาย</h3>
+    <p class="text-subtitle text-muted">แสดงรายการที่มีใบส่งของในช่วงวันที่ที่เลือก</p>
+  </div>
+
+  <section class="section">
+    <div class="card so-card mb-3">
+      <div class="card-body py-3">
+        <div class="so-section-title"><i class="fas fa-filter"></i> ตัวกรอง</div>
+        <form method="get" class="row g-2 align-items-end so-filter">
+          <div class="col-6 col-md-3 col-xl-2">
+            <label class="form-label" for="so-from">วันที่ส่ง ตั้งแต่</label>
+            <input id="so-from" type="date" name="date_from" value="{{ f.date_from|date:'Y-m-d' }}" class="form-control">
+          </div>
+          <div class="col-6 col-md-3 col-xl-2">
+            <label class="form-label" for="so-to">ถึง</label>
+            <input id="so-to" type="date" name="date_to" value="{{ f.date_to|date:'Y-m-d' }}" class="form-control">
+          </div>
+          <div class="col-12 col-md-6 col-xl">
+            <label class="form-label" for="so-customer" id="so-customer-label">ลูกค้า</label>
+            <select id="so-customer" name="customer" class="form-select">
+              <option value="">ทั้งหมด</option>
+              {% for c in customers %}<option value="{{ c.customer_code }}"{% if f.customer == c.customer_code %} selected{% endif %}>{{ c.customer_code }} {{ c.customer_name|default:"" }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-12 col-md-6 col-xl so-sale">
+            <label class="form-label" for="so-no" id="so-no-label">เลขที่ใบสั่งขาย</label>
+            <select id="so-no" name="sale_no" class="form-select">
+              <option value="">ทั้งหมด</option>
+              {% for s in sales %}<option value="{{ s.sale_no }}" data-customer="{{ s.customer_code|default:"" }}"{% if f.sale_no == s.sale_no %} selected{% endif %}>{{ s.sale_no }} {{ s.customer_name|default:"" }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-12 col-md-6 col-xl-auto d-flex gap-2">
+            <button type="submit" class="btn btn-primary flex-fill"><i class="fa-solid fa-magnifying-glass"></i> ค้นหา</button>
+            <a href="{% url 'exportExcelSaleOrderSummary' %}?{{ query }}" class="btn btn-success flex-fill"><i class="fa-solid fa-file-excel"></i> Excel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="card so-card">
+      <div class="card-body">
+        <div class="fw-semibold mb-2">ใบสั่งขาย <span class="so-count">{{ page.paginator.count|intcomma }} ใบ</span></div>
+        {% for order in orders %}
+        <div class="so-order">
+          <div class="so-head">
+            <span class="customer">{{ order.customer_name|default:"(ไม่มีชื่อลูกค้า)" }}</span>
+            {# เรียงล่าสุดก่อนแล้ว ใบแรกจึงเป็นใบล่าสุด #}
+            <span class="so-muted">ส่งล่าสุด {{ order.items.0.orders.0.delivery_date|date:"d/m/Y" }}</span>
+          </div>
+          <div class="so-muted">{{ order.sale_no }}{% if order.customer_code %} · {{ order.customer_code }}{% endif %}</div>
+          {% for item in order.items %}
+          <button type="button" class="so-item" aria-expanded="false" aria-controls="so-do-{{ item.id }}">
+            <span class="stone">
+              <i class="fa-solid fa-chevron-right"></i>{{ item.product_name|default:item.product_code|default:"(ไม่ระบุชนิดหิน)" }}
+              <span class="so-muted">{{ item.orders|length }} ใบส่งของ</span>{% if item.cancelled_weighed %}
+              <span class="badge bg-light-danger">ยกเลิกแต่ชั่งแล้ว {{ item.cancelled_weighed }} ใบ</span>{% endif %}
+            </span>
+            <span class="progress-cell">
+              <span class="so-muted">ชั่งแล้ว {{ item.weighed|floatformat:2|intcomma }}{% if item.sale_qty is None %} {{ item.unit_name|default:"" }} (ไม่ทราบจำนวนที่สั่ง){% else %} จาก {{ item.sale_qty|floatformat:2|intcomma }} {{ item.unit_name|default:"" }}{% endif %}{% if item.percent is not None %} <span{% if item.percent > 100 %} class="over"{% endif %}>({{ item.percent }}%)</span>{% endif %}</span>
+              {% if item.percent is not None %}<span class="so-bar{% if item.percent > 100 %} over{% endif %}"><span style="width:{% if item.percent > 100 %}100{% else %}{{ item.percent }}{% endif %}%"></span></span>{% endif %}
+            </span>
+            <span class="num"><span class="so-muted">คงเหลือ</span><span class="remaining{% if item.remaining is not None and item.remaining < 0 %} over{% endif %}">{% if item.remaining is None %}-{% else %}{{ item.remaining|floatformat:2|intcomma }}{% endif %}</span></span>
+            <span class="num"><span class="so-muted">ยังไม่ชั่ง</span>{% if item.waiting %}<span class="so-wait">{{ item.waiting }} ใบ</span>{% else %}-{% endif %}</span>
+          </button>
+          <div class="so-dos" id="so-do-{{ item.id }}" hidden>
+            <table class="table">
+              <thead><tr><th>ใบส่งของ</th><th>วันที่ส่ง</th><th>เหมือง</th><th class="num">จำนวน</th><th class="num">ชั่งแล้ว</th><th class="num">คงเหลือ</th><th>หมายเหตุ</th></tr></thead>
+              <tbody>
+                {% for do in item.orders %}
+                <tr>
+                  <td>{{ do.doc_no }}</td>
+                  <td>{{ do.delivery_date|date:"d/m/Y" }}</td>
+                  <td>{{ do.comp_code }}</td>
+                  <td class="num">{% if do.qty is None %}-{% else %}{{ do.qty|floatformat:2|intcomma }}{% endif %}</td>
+                  <td class="num">{{ do.weighed|floatformat:2|intcomma }}</td>
+                  <td class="num{% if do.remaining is not None and do.remaining < 0 %} over{% endif %}">{% if do.remaining is None %}-{% else %}{{ do.remaining|floatformat:2|intcomma }}{% endif %}</td>
+                  <td>{% if do.status_text %}<span class="badge bg-light-danger">{{ do.status_text }}</span>{% elif do.status == 'open' and not do.weighed %}<span class="so-wait">ยังไม่ชั่ง</span>{% endif %}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% endfor %}
+        </div>
+        {% empty %}
+        <div class="so-empty">ไม่พบใบสั่งขายในช่วงวันที่นี้</div>
+        {% endfor %}
+
+        {% if page.paginator.num_pages > 1 %}
+        <nav class="d-flex justify-content-between align-items-center mt-3" aria-label="เลือกหน้า">
+          {% if page.has_previous %}<a class="btn btn-light-secondary" href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page.previous_page_number }}">ก่อนหน้า</a>{% else %}<span></span>{% endif %}
+          <span class="small text-muted">หน้า {{ page.number }} / {{ page.paginator.num_pages }}</span>
+          {% if page.has_next %}<a class="btn btn-light-secondary" href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page.next_page_number }}">ถัดไป</a>{% else %}<span></span>{% endif %}
+        </nav>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block script %}
+<script src="{% static 'extensions/choices.js/public/assets/scripts/choices.min.js' %}"></script>
+<script>
+  // ช่องลูกค้าและใบสั่งขาย : กดเลือกจากรายการหรือพิมพ์ค้น ; โหลดไม่ได้ก็ยังเป็น dropdown ปกติ
+  function searchable(select, placeholder, notFound) {
+    Array.prototype.forEach.call(select.options, function (option) {
+      option.text = option.text.replace(/\u00a0/g, ' '); // ชื่อจาก k2m มีช่องว่างพิเศษ พิมพ์เว้นวรรคแล้วจะค้นไม่เจอ
+      option.dataset.customProperties = option.value.replace(/-/g, ''); // ค้นรหัสโดยไม่พิมพ์ขีด
+    });
+    var picker = new Choices(select, {
+      searchFields: ['label', 'customProperties'],
+      fuseOptions: { threshold: 0, ignoreLocation: true, ignoreFieldNorm: true }, // ตรงตามที่พิมพ์ ไม่เดาคำใกล้เคียง และคงลำดับเดิม
+      searchResultLimit: 1000,
+      shouldSort: false,
+      itemSelectText: '',
+      labelId: select.id + '-label',
+      searchPlaceholderValue: placeholder,
+      noResultsText: notFound,
+    });
+    var box = select.closest('.choices');
+    box.querySelector('input').removeAttribute('name'); // คำค้นไม่ต้องส่งไปกับฟอร์ม
+    // choices.js กรองตอนปล่อยปุ่มเท่านั้น วางข้อความด้วยเมาส์จะไม่กรอง จึงแจ้งทุกครั้งที่ข้อความเปลี่ยน
+    box.addEventListener('input', function (event) {
+      event.target.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
+    });
+    return picker;
+  }
+
+  if (window.Choices) {
+    var customer = document.getElementById('so-customer'), saleNo = document.getElementById('so-no');
+    // เก็บก่อนสร้างช่องค้น เพราะ choices.js เหลือไว้ใน <select> เฉพาะตัวที่เลือก
+    var sales = Array.prototype.map.call(saleNo.options, function (option) {
+      return { value: option.value, label: option.text.replace(/\u00a0/g, ' '), customer: option.dataset.customer,
+               customProperties: option.value.replace(/-/g, '') };
+    });
+    searchable(customer, 'พิมพ์ชื่อหรือรหัสลูกค้า', 'ไม่พบลูกค้าที่ค้นหา');
+    var salePicker = searchable(saleNo, 'พิมพ์เลขที่หรือชื่อลูกค้า', 'ไม่พบใบสั่งขายที่ค้นหา');
+    // เลือกลูกค้าแล้ว เหลือเฉพาะใบของลูกค้านั้น ; ใบที่เลือกไว้เป็นของรายอื่นกลับเป็น "ทั้งหมด"
+    var showSales = function () {
+      var chosen = saleNo.value;
+      var list = sales.filter(function (s) { return !s.value || !customer.value || s.customer === customer.value || !s.customer; });
+      if (!list.some(function (s) { return s.value === chosen; })) chosen = '';
+      salePicker.clearStore();
+      salePicker.setChoices(list.map(function (s) {
+        return { value: s.value, label: s.label, customProperties: s.customProperties, selected: s.value === chosen };
+      }), 'value', 'label', true);
+    };
+    customer.addEventListener('change', showSales);
+    if (customer.value) showSales();
+  }
+
+  document.querySelectorAll('.so-item').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var open = btn.getAttribute('aria-expanded') !== 'true';
+      btn.setAttribute('aria-expanded', open);
+      document.getElementById(btn.getAttribute('aria-controls')).hidden = !open;
+    });
+  });
+</script>
+{% endblock %}

@@ -234,21 +234,27 @@
                     </li>
                   {%endif%}
                   {% if 'WeightTable' in tab.name %}
-                  <li class="sidebar-item {{weightTable_page}}">
-                    <a href="{% url 'weightTable' %}" class="sidebar-link">
-                      <i class="fa-solid fa-table"></i>
-                      <span>Weight Table</span>
+                  <!-- เมนูแม่ติด active ถ้าอยู่หน้าไหนก็ได้ในกลุ่มนี้ (ตัวแปรใดตัวหนึ่งเป็น 'active') -->
+                  <li class="sidebar-item has-sub {{weightTable_page}}{{saleOrderSummary_page}}{{weightMirror_page}}">
+                    <a href="#" class="sidebar-link">
+                      <i class="fa-solid fa-scale-balanced"></i>
+                      <span>Weight</span>
                     </a>
+                    <ul class="submenu">
+                      <li class="submenu-item {{weightTable_page}}">
+                        <a href="{% url 'weightTable' %}" class="submenu-link">Weight Table</a>
+                      </li>
+                      <li class="submenu-item {{saleOrderSummary_page}}">
+                        <a href="{% url 'saleOrderSummary' %}" class="submenu-link">ยอดตามใบสั่งขาย</a>
+                      </li>
+                      {# สำรองข้อมูลชั่ง (สำเนาจากตาชั่ง) : เห็นเฉพาะ superuser ดู views_weight_mirror_page.py #}
+                      {% if request.user.is_superuser %}
+                      <li class="submenu-item {{weightMirror_page}}">
+                        <a href="{% url 'weightMirrorTable' %}" class="submenu-link">สำรองข้อมูลชั่ง</a>
+                      </li>
+                      {% endif %}
+                    </ul>
                   </li>
-                  {# สำรองข้อมูลชั่ง (สำเนาจากตาชั่ง) : เห็นเฉพาะ superuser ดู views_weight_mirror_page.py #}
-                  {% if request.user.is_superuser %}
-                  <li class="sidebar-item {{weightMirror_page}}">
-                    <a href="{% url 'weightMirrorTable' %}" class="sidebar-link">
-                      <i class="fa-solid fa-database"></i>
-                      <span>สำรองข้อมูลชั่ง</span>
-                    </a>
-                  </li>
-                  {% endif %}
                   {% endif %}
 
                   {% if 'Production' in tab.name %}
@@ -284,13 +290,7 @@
                   </li>
                   {% endif %}
                   {% if 'Transport' in tab.name %}
-                  <li class="sidebar-item {{ts_page}}">
-                    <a href="{% url 'viewGasPrice' %}" class="sidebar-link">
-                      <i class="fas fa-truck-moving"></i>
-                      <span>Transport</span>
-                    </a>
-                  </li>
-
+                  {# ซ่อนเมนู Transport (viewGasPrice) : ใช้ราคาน้ำมันรายวันใต้ Freight Rate แทน ; หน้าเดิมยังเปิดด้วยลิงก์ gasPrice/view ได้ #}
                   <!-- ค่าขนส่ง ส่งออก : ผูกไว้กับ tab Transport ถ้าจะย้ายให้ย้ายทั้ง <li> ก้อนนี้
                        เมนูแม่ติด active ถ้าอยู่หน้าไหนก็ได้ในกลุ่มนี้ (ตัวแปรใดตัวหนึ่งเป็น 'active') -->
                   <li class="sidebar-item has-sub {{ifr_page}}{{ifr_fuel_page}}{{export_document_page}}">

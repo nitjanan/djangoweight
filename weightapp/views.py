@@ -11,6 +11,7 @@ from django.views.decorators.cache import cache_control
 from django.contrib.auth.forms import AuthenticationForm
 from django.core.paginator import Paginator
 from weightapp import xlsx_field_guide, xlsx_template
+from weightapp.sale_order import sale_item_from_k2m, upsert_sale_item
 from weightapp.views_similar_base import similarBaseContext
 from weightapp.views_base_usage import weightUsageContext
 from weightapp.base_view_mode import blockSaveInViewMode
@@ -243,6 +244,14 @@ def get_k2m_api_token():
 def get_api_delivery_order_3_30am(request):
     previous_day = date.today() - timedelta(days=1)
     result = insertDeliveryFromApiK2M(previous_day)
+
+    # ทยอยผูกใบส่งของเก่ากับใบสั่งขาย ; พังได้โดยไม่กระทบผลของเมื่อวานที่บันทึกไปแล้ว
+    from weightapp import sale_order_backfill
+    try:
+        result = f"{result}, {sale_order_backfill.backfill(previous_day)}"
+    except Exception:
+        logger.exception('sale order backfill failed')
+        result = f"{result}, Backfill=failed"
     return HttpResponse(result)
 
 # ======================================================================================================
@@ -266,10 +275,26 @@ def get_api_delivery_order_3_30am(request):
 #  ประเภทการส่ง               | deliveryType             | (ไม่เก็บ)                                 | delivery_order.delivery_type
 #  การจ่าย                   | creditType ("cash" = เงินสด, "credit-day" = เงินเชื่อ) | DeliveryOrder.credit_type | delivery_order.credit_type
 #                           |                          | ระหว่างวันได้จากตาชั่งส่งมากับ uc_weight_delivery |
+#  ใบสั่งขาย                  | saleNo / saleItemId / saleQty | DeliveryOrder.sale_order_item -> SaleOrderItem | delivery_order.sale_no / sale_item_id / sale_qty
+#                           |                          | ระหว่างวันได้จากตาชั่งส่งมากับ uc_weight_delivery | (ไว้ส่งต่อเท่านั้น ยอดรวมคำนวณที่ Django)
 # ------------------------------------------------------------------------------------------------------
 # k2m ส่ง DO ของทุกเหมืองที่ใช้ "บริษัทที่ออกใบสั่งขาย" เดียวกันมาพร้อมกัน จึงต้องเรียกตาม aff_so แล้วแยกด้วย mine_code
 # ฝั่ง Windows ดู DeliveryOrderMine.cs (โค้ดเดียวกันทั้ง Blue และ Pink)
 # ======================================================================================================
+def k2m_mines_by_aff():
+    """{ aff_so.name: [BaseCompany.code, ...] } : company ที่ต้องส่งให้ k2m และเหมืองในสังกัด (ใช้เดาเหมืองตอน mine_code ว่าง)"""
+    mines_by_aff = defaultdict(list)
+    for code, aff_name in (
+        BaseCompany.objects
+        .filter(aff_so__isnull=False)
+        .exclude(aff_so__name='ALL')
+        .order_by('aff_so__id', 'id')
+        .values_list('code', 'aff_so__name')
+    ):
+        if code:
+            mines_by_aff[aff_name].append(code)
+    return mines_by_aff
+
 def insertDeliveryFromApiK2M(delivery_date):
     headers = {
         "Authorization": f"Bearer {get_k2m_api_token()}",
@@ -282,17 +307,7 @@ def insertDeliveryFromApiK2M(delivery_date):
     skip_count = 0
 
     # k2m company = BaseCompany.aff_so.name (บริษัทที่ออกใบสั่งขาย), k2m mine_code = BaseCompany.code -> DeliveryOrder.comp_code
-    # mines_by_aff: { aff_so.name: [BaseCompany.code, ...] } ใช้เดาเหมืองตอน mine_code ว่าง
-    mines_by_aff = defaultdict(list)
-    for code, aff_name in (
-        BaseCompany.objects
-        .filter(aff_so__isnull=False)
-        .exclude(aff_so__name='ALL')
-        .order_by('aff_so__id', 'id')
-        .values_list('code', 'aff_so__name')
-    ):
-        if code:
-            mines_by_aff[aff_name].append(code)
+    mines_by_aff = k2m_mines_by_aff()
 
     for company, aff_mines in mines_by_aff.items():
 
@@ -353,6 +368,7 @@ def insertDeliveryFromApiK2M(delivery_date):
                         existing_do.note = row.get("note")
                         existing_do.unit_name = row.get("unitName")
                         existing_do.credit_type = (row.get("creditType") or "").strip() or existing_do.credit_type
+                        existing_do.sale_order_item = sale_item_from_k2m(row) or existing_do.sale_order_item
                         existing_do.save()
                         update_count += 1
                     else:
@@ -388,7 +404,8 @@ def insertDeliveryFromApiK2M(delivery_date):
                             note=row.get("note"),
                             status=status,
                             unit_name=row.get("unitName"),
-                            credit_type=(row.get("creditType") or "").strip() or None
+                            credit_type=(row.get("creditType") or "").strip() or None,
+                            sale_order_item=sale_item_from_k2m(row)
                         )
                         insert_count += 1
 
@@ -1499,10 +1516,10 @@ WEIGHT_TABLE_VALUES = ('is_apw', 'doc_id', 'do_doc_no', 'date', 'time_in', 'time
     'transport', 'carry_type_name', 'stone_type__base_stone_type_name', 'mill__mill_name', 'stone_desc', 'stone_color',
     'clean_type', 'scoop_name', 'site', 'site__base_site_name', 'site_name', 'note', 'weight_in', 'weight_out',
     'weight_total', 'q', 'origin_weight', 'origin_q', 'vat_type', 'oil_content', 'price_per_ton', 'amount', 'vat',
-    'amount_vat', 'base_weight_station_name', 'scale_name', 'bws__weight_type__id', 'weight_id')
+    'amount_vat', 'base_weight_station_name', 'scale_name', 'bws', 'bws__weight_type__id', 'weight_id')
 
 #คอลัมน์ export = ทุกฟิลด์ที่แสดง/แก้ไขได้ใน editWeightPort + editWeightSell + editWeightStock (รวมฟิลด์ซ้ำแค่ครั้งเดียว)
-#และฟิลด์ของหน้า weight/table เดิม (สถานะตรวจสอบ, เวลาเข้า/ออก, lc., ผู้ชั่ง) ที่ไม่มีในฟอร์มแก้ไขทั้งสามหน้า
+#และฟิลด์ของหน้า weight/table เดิม (สถานะตรวจสอบ, เวลาเข้า/ออก, ตาชั่ง, ผู้ชั่ง) ที่ไม่มีในฟอร์มแก้ไขทั้งสามหน้า
 #format: (key ใน values(), หัวคอลัมน์, excel number_format หรือ None)
 WEIGHT_TABLE_EXPORT_COLUMNS = (
     ('is_apw', Weight._meta.get_field('is_apw').verbose_name, None),                 # weight/table เดิม
@@ -1542,7 +1559,7 @@ WEIGHT_TABLE_EXPORT_COLUMNS = (
     ('amount', 'จำนวนเงิน', '#,##0.00'),                                               # editWeightPort, editWeightSell
     ('vat', 'vat 7%', '#,##0.00'),                                                     # editWeightPort, editWeightSell
     ('amount_vat', 'จำนวนเงินสุทธิ', '#,##0.00'),                                       # editWeightPort, editWeightSell
-    ('base_weight_station_name', 'lc.', None),                                         # weight/table เดิม
+    ('bws', 'ตาชั่ง', None),                                                           # weight/table (รหัสตาชั่ง แทน lc. เดิม)
     ('scale_name', 'ผู้ชั่ง', None),                                                     # weight/table เดิม
 )
 
@@ -1566,11 +1583,19 @@ WEIGHT_TABLE_EXPORT_CARRY_SEND = 'ส่งให้'
 WEIGHT_TABLE_EXPORT_NO_TEAM = 'ไม่ระบุทีม'
 WEIGHT_TABLE_EXPORT_ORIGIN_WEIGHT_MIN = Decimal('10.000')
 
+#ช่องกรองของหน้า Weight Table ที่ค้นด้วยข้อความ (icontains) ใช้ index ไม่ได้
+WEIGHT_TABLE_TEXT_FILTERS = ('doc_id', 'do_doc_no', 'customer_name', 'stone_type_name', 'car_registration_name', 'mill_name', 'site_name', 'lc')
+
 def weightTableFilter(request, company_in):
-    data = Weight.objects.filter(bws__company__code__in = company_in
-                ).values(*WEIGHT_TABLE_VALUES
-                ).order_by('-date','weight_id')
-    return WeightFilter(request.GET, queryset = data)
+    #ผู้เรียกใส่ .values(*WEIGHT_TABLE_VALUES) เอง เพราะ values นี้ join อีก 5 ตาราง ทำให้นับ/เรียงช้า
+    if any(request.GET.get(name) for name in WEIGHT_TABLE_TEXT_FILTERS):
+        #ค้นด้วยข้อความต้องอ่านทุกแถวของบริษัท : join ผ่านบริษัทให้ MySQL ใช้ index ของตาชั่ง (วัดแล้วเร็วกว่า bws_id IN)
+        data = Weight.objects.filter(bws__company__code__in = company_in)
+    else:
+        #หารหัสตาชั่งของบริษัทก่อน จะได้ไม่ต้อง join ตารางตาชั่ง/บริษัทกับ weight (ล้านแถว)
+        station_ids = list(BaseWeightStation.objects.filter(company__code__in = company_in).values_list('id', flat=True))
+        data = Weight.objects.filter(bws_id__in = station_ids)
+    return WeightFilter(request.GET, queryset = data.order_by('-date','weight_id'))
 
 @login_required(login_url='login')
 def exportExcelWeightTable(request):
@@ -1581,7 +1606,7 @@ def exportExcelWeightTable(request):
         return redirect('logout')
 
     #ใช้ queryset และตัวกรองชุดเดียวกับหน้า weight/table (ไม่แบ่งหน้า เอาทุกรายการที่ตรงตัวกรอง)
-    data = weightTableFilter(request, company_in).qs
+    data = weightTableFilter(request, company_in).qs.values(*WEIGHT_TABLE_VALUES)
 
     #write_only=True เขียนแบบ stream ทีละแถวโดยไม่เก็บทุกเซลล์ไว้ในหน่วยความจำ/โครงสร้างสไตล์แบบปกติ
     #เร็วกว่า Workbook() ปกติมากสำหรับไฟล์ที่มีหลายพันแถว
@@ -1720,12 +1745,20 @@ def weightTable(request):
     elif request.user.is_superuser or is_view_weight(request.user) or is_edit_weight(request.user) or is_account(request.user):
         data = Weight.objects.filter(bws__company__code__in = company_in).order_by('-date','weight_id')    
     '''
+    #เปลี่ยนบริษัทแล้ว ?bws= ของบริษัทเดิมค้างอยู่ : เอาออก ไม่งั้นตารางว่างและไม่มีปุ่มตาชั่งนั้นให้กดยกเลิก
+    bws = request.GET.get('bws')
+    if bws and not BaseWeightStation.objects.filter(company__code__in = company_in, id__icontains = bws).exists():
+        query = request.GET.copy()
+        for key in ('bws', 'page', 'edited'):
+            query.pop(key, None)
+        return redirect(reverse('weightTable') + ('?' + query.urlencode() if query else ''))
+
     #ใช้ queryset และตัวกรองชุดเดียวกับ export excel
     myFilter = weightTableFilter(request, company_in)
     data = myFilter.qs
 
-    #สร้าง page
-    p = Paginator(data, 10)
+    #สร้าง page : แบ่งหน้าด้วย weight_id อย่างเดียวก่อน แล้วค่อยดึงรายละเอียดเฉพาะแถวของหน้านั้น (ดูด้านล่าง)
+    p = Paginator(data.values_list('weight_id', flat=True), 10)
     page = request.GET.get('page')
 
     #กลับมาจากหน้าแก้ไข (?edited=<weight_id>) : ถ้าไม่ได้ระบุหน้า ให้เปิดหน้าที่มีรายการนั้น
@@ -1733,7 +1766,7 @@ def weightTable(request):
     edited_weight = None
     edited_id = request.GET.get('edited')
     if edited_id and edited_id.isdigit():
-        edited_weight = data.filter(weight_id=int(edited_id)).first()
+        edited_weight = data.filter(weight_id=int(edited_id)).values(*WEIGHT_TABLE_VALUES).first()
         if edited_weight and not page and edited_weight.get('date'):
             before = data.filter(
                 Q(date__gt=edited_weight['date']) |
@@ -1742,6 +1775,11 @@ def weightTable(request):
             page = before // p.per_page + 1
 
     weight = p.get_page(page)
+    page_ids = list(weight.object_list)
+    rows = {r['weight_id']: r for r in Weight.objects.filter(weight_id__in = page_ids).order_by().values(*WEIGHT_TABLE_VALUES)}
+    weight.object_list = [rows[i] for i in page_ids if i in rows]
+    #เลขหน้าที่แสดง (หน้าปัจจุบัน +-4) : ไม่วน page_range ทั้งหมดใน template เพราะมีเป็นหมื่นหน้า
+    page_window = range(max(1, weight.number - 4), min(p.num_pages, weight.number + 4) + 1)
 
     #ธุรกิจท่าเรือ (biz = 2) แสดงคอลัมน์ทีมและน้ำหนักสุทธิต้นทางเพิ่ม
     is_port_biz = BaseCompany.objects.filter(code = active, biz__id = 2).exists()
@@ -1749,7 +1787,15 @@ def weightTable(request):
     #แผงเที่ยวส่งออกที่กรอกข้อมูลไม่ครบ : โหลดแยกทีหลังผ่าน weightTableIncomplete
     show_incomplete_panel = _weightTableHasExportScope(active)
 
-    context = {'weight':weight,'filter':myFilter, 'weightTable_page':'active', 'is_view_weight' : is_view_weight(request.user), 'is_approve_weight' : is_approve_weight(request.user), 'is_scale' : is_scale(request.user), 'is_account' :is_account(request.user), 'is_port_biz' : is_port_biz, 'show_incomplete_panel' : show_incomplete_panel, 'edited_weight' : edited_weight, active :"active",}
+    #แถบตาชั่ง (กดแล้วกรองตาราง) พร้อมสถานะสำรองข้อมูล : ทุกคนที่เข้าหน้านี้เห็น เฉพาะตาชั่งของบริษัทที่เลือก
+    from weightapp.views_weight_mirror_page import station_chips
+    stations = station_chips(company_in, request.GET, datetime.now())
+
+    #รายชื่อให้เลือกในช่องกรองต้นทาง/ปลายทาง
+    mill_names = BaseMill.objects.exclude(mill_name__isnull = True).exclude(mill_name = '').order_by('mill_name').values_list('mill_name', flat=True)
+    site_names = BaseSite.objects.exclude(base_site_name__isnull = True).exclude(base_site_name = '').order_by('base_site_name').values_list('base_site_name', flat=True)
+
+    context = {'mill_names': mill_names, 'site_names': site_names, 'stations': stations, 'page_window': page_window, 'weight':weight,'filter':myFilter, 'weightTable_page':'active', 'is_view_weight' : is_view_weight(request.user), 'is_approve_weight' : is_approve_weight(request.user), 'is_scale' : is_scale(request.user), 'is_account' :is_account(request.user), 'is_port_biz' : is_port_biz, 'show_incomplete_panel' : show_incomplete_panel, 'edited_weight' : edited_weight, active :"active",}
     return render(request, "weight/weightTable.html",context)
 
 @login_required(login_url='login')
@@ -10460,6 +10506,23 @@ def uc_weight_delivery(request):
             if 'comp_code' not in data or not data['comp_code']:
                 data = {**data, 'comp_code': comp_code}
             uc_delivery_order(data) #คำนวน delivery_order ทั้งหมดตามสาขาบริษัท
+
+            # ผูกใบส่งของของวันนี้กับใบสั่งขาย (k2m รอบ 03:30 ดึงเฉพาะของเมื่อวาน)
+            # ตาชั่งเวอร์ชันเก่าไม่ส่ง sale_no / sale_item_id มา ให้คงการผูกเดิม
+            # ผูกไม่สำเร็จต้องไม่ทำให้บันทึกชั่งไม่ได้ (รอบ 03:30 จะผูกให้ทีหลัง)
+            try:
+                with transaction.atomic():
+                    sale_item = upsert_sale_item(
+                        data.get('sale_no'), data.get('sale_item_id'), data.get('sale_qty'),
+                        product_code=data.get('product_code'), product_name=data.get('product_name'),
+                        unit_name=data.get('unit_name'),
+                        customer_code=data.get('customer_code'), customer_name=data.get('customer_name'),
+                    )
+                    if sale_item:
+                        DeliveryOrder.objects.filter(id=delivery_order.id).update(
+                            sale_order_item=sale_item, v_stamp=django_timezone.now())
+            except Exception:
+                logger.exception('link DeliveryOrder to SaleOrderItem failed')
 
             # รายการถูกย้ายออกจาก DO เดิม -> คำนวณ DO เดิมใหม่ (ค่า car_company/car_customer/qty/status เดิมจะถูกคงไว้)
             if previous and (

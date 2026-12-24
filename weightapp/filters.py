@@ -2,6 +2,7 @@ from django.db.models import fields
 from django.db.models.fields import DateField
 from django.forms.widgets import DateInput, TextInput
 import django_filters
+from django.db.models import Q
 from django_filters import DateFilter
 from .models import Weight, BaseWeightType, BaseWeightStation, BaseVatType, BaseMill, BaseLineType, Production, StoneEstimate, BaseStoneType, BaseScoop, BaseCarTeam, BaseCar, BaseSite, BaseCustomer, BaseDriver, BaseCarRegistration, BaseJobType, BaseCustomerSite, Stock, User, UserScale, GasPrice, PortStock, PortStockStone, PortStockStoneItem, LoadingRate, LoadingRateLoc, LoadingRateItem
 from .forms import CompanyCodeNameChoiceField
@@ -23,11 +24,22 @@ class WeightFilter(django_filters.FilterSet):
     car_registration_name = django_filters.CharFilter(field_name="car_registration_name", lookup_expr='icontains')
     weight_type =  django_filters.ModelChoiceFilter(field_name="bws__weight_type", queryset= BaseWeightType.objects.all())
     vat_type =  django_filters.ModelChoiceFilter(field_name="bws__vat_type", queryset= BaseVatType.objects.all())
-    lc = django_filters.CharFilter(field_name="base_weight_station_name", lookup_expr='icontains')
-    mill_name = django_filters.CharFilter(field_name="mill_name", lookup_expr='icontains')
-    site_name = django_filters.CharFilter(field_name="site_name", lookup_expr='icontains')
+    #ต้นทาง/ปลายทาง ค้นตามชื่อที่เห็นในตาราง (base_mill, base_site) ; list = รายชื่อให้เลือกใน weightTable.html
+    mill_name = django_filters.CharFilter(method='filter_mill', widget=TextInput(attrs={'list':'wt-mills', 'autocomplete':'off'}))
+    site_name = django_filters.CharFilter(method='filter_site', widget=TextInput(attrs={'list':'wt-sites', 'autocomplete':'off'}))
     scale_name =  django_filters.ModelChoiceFilter(field_name="scale_name", queryset = User.objects.filter(groups__name='scale'))
+    lc = django_filters.CharFilter(field_name="base_weight_station_name", lookup_expr='icontains')
+    #รหัสตาชั่ง (W1A, W1V) มาจากแถบตาชั่งหน้า Weight Table ; lc. แยกไม่ได้เพราะใช้ชื่อ W1 เหมือนกัน
+    bws = django_filters.CharFilter(field_name="bws__id", lookup_expr='icontains')
 
+    #หารหัสจากตารางหลักก่อน จะได้ไม่ต้อง join กับ weight (ล้านแถว)
+    def filter_mill(self, queryset, name, value):
+        return queryset.filter(mill__in = list(BaseMill.objects.filter(mill_name__icontains = value).values_list('pk', flat=True)))
+
+    def filter_site(self, queryset, name, value):
+        sites = list(BaseSite.objects.filter(base_site_name__icontains = value).values_list('pk', flat=True))
+        #รายการที่ไม่ได้ผูกปลายทาง ตารางแสดงชื่อที่พิมพ์ไว้ในใบชั่ง
+        return queryset.filter(Q(site__in = sites) | Q(site__isnull = True, site_name__icontains = value))
 
     class Meta:
         model = Weight
@@ -46,6 +58,7 @@ WeightFilter.base_filters['stone_type_name'].label = 'ชนิดหิน'
 WeightFilter.base_filters['weight_type'].label = 'ประเภทชั่ง'
 WeightFilter.base_filters['vat_type'].label = 'vat'
 WeightFilter.base_filters['lc'].label = 'lc.'
+WeightFilter.base_filters['bws'].label = 'ตาชั่ง'
 WeightFilter.base_filters['mill_name'].label = 'ต้นทาง'
 WeightFilter.base_filters['site_name'].label = 'ปลายทาง'
 WeightFilter.base_filters['scale_name'].label = 'ผู้ชั่ง'

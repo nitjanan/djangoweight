@@ -2,6 +2,7 @@ from django.urls import path
 from weightapp import views
 from weightapp import views_company_map
 from weightapp import views_similar_base
+from weightapp import views_sale_order
 from weightapp import views_weight_mirror
 from weightapp import views_weight_mirror_page
 from weightapp import views_weight_range
@@ -294,6 +295,10 @@ urlpatterns = [
      path('api/uc_status_cancel_do/', views.uc_status_cancel_do),
 
      path('deliveryorder/api/by/comp/', views.deliveryOrderByComp, name="deliveryOrderByComp"),
+     # ยอดตามใบสั่งขาย สำหรับรายงานในโปรแกรมตาชั่ง ดู views_sale_order.py
+     path('saleorder/summary/api/by/comp/', views_sale_order.saleOrderSummaryByComp, name="saleOrderSummaryByComp"),
+     path('saleorder/summary/', views_sale_order.saleOrderSummary, name="saleOrderSummary"),
+     path('saleorder/summary/excel/', views_sale_order.exportExcelSaleOrderSummary, name="exportExcelSaleOrderSummary"),
      path('company/aff/api/by/comp/', views.companyAffByComp, name="companyAffByComp"),
 
       path(

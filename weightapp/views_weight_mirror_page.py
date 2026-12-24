@@ -62,7 +62,7 @@ _EXTRA_LABELS = {
     'sack': 'จำนวนกระสอบ', 'price_up': 'ค่าขึ้น', 'price_down': 'ค่าลง', 'price_up_total': 'ค่าขึ้นรวม',
     'price_down_total': 'ค่าลงรวม', 'freight_cost_total': 'ค่าบรรทุกรวม', 'exp_bill': 'บิลส่งออก',
     'exp_change': 'เปลี่ยนแปลง (ส่งออก)', 'exp_remission': 'ลดหย่อน (ส่งออก)', 'exp_note': 'หมายเหตุส่งออก',
-    'exp_type': 'ประเภทส่งออก', 'bws': 'รหัสตาชั่ง',
+    'exp_type': 'ประเภทส่งออก', 'base_weight_station_name': 'lc.',
 }
 
 # คีย์ของตาชั่งที่ไม่มีใน server (มีเฉพาะในตาชั่ง)
@@ -154,6 +154,30 @@ def _stations(base, now):
             r['last_client_error'] = cfg.last_client_error
         r['status_class'] = STATUS_CLASS.get(r['status'], 'secondary')
     return rows, (gcfg.enabled if gcfg else False)
+
+
+def station_chips(company_in, params, now):
+    """แถบตาชั่งบนหน้า Weight Table : ตาชั่งของบริษัทที่เลือก + สถานะสำรองข้อมูล
+    query = ตัวกรองเดิม + ตาชั่งนี้ (ตัวที่เลือกอยู่ = เอาออก) เริ่มที่หน้าแรกเสมอ"""
+    codes = list(BaseWeightStation.objects.filter(company__code__in=company_in)
+                 .order_by('id').values_list('id', flat=True))
+    configs = {c.station_code: c for c in WeightMirrorStationConfig.objects.filter(station_code__in=codes)}
+    selected = params.get('bws') or ''
+    chips = []
+    for code in codes:
+        cfg = configs.get(code)
+        status = station_status(cfg, now) if cfg else 'ไม่มีตาราง'
+        query = params.copy()
+        for key in ('page', 'edited', 'bws'):
+            query.pop(key, None)
+        if code != selected:
+            query['bws'] = code
+        chips.append({
+            'code': code, 'active': code == selected, 'query': query.urlencode(),
+            'status': status, 'status_class': STATUS_CLASS.get(status, 'secondary'),
+            'last_seen': cfg.last_seen_at if cfg else None,
+        })
+    return chips
 
 
 @login_required(login_url='login')

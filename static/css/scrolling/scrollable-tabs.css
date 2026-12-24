@@ -1,38 +1,126 @@
 
-.wrapper-nav {
-    position:relative;
-    margin:0 auto;
-    overflow:hidden;
-	padding:5px;
-  	height:50px;
+/* แท็บบริษัท: แสดงแถวเดียว ไม่เลื่อนซ้ายขวา แท็บที่เกินความกว้างไปอยู่ใน dropdown "เพิ่มเติม" (company-tabs-overflow.js) */
+.company-tabs-wrapper {
+    padding: 4px 5px 5px;
 }
 
-.list {
-    position:absolute;
-    left:0px;
-    top:0px;
-  	min-width:3500px;
-    margin-top:0px;
+/* แท็บยืดแบ่งเต็มความกว้าง ไม่มีเส้นใต้ทั้งแถว (แท็บที่เลือกใช้เส้นใต้ของธีมเดิม) */
+#myTab.company-tabs {
+    flex-wrap: nowrap;
+    align-items: center;
 }
 
-.list li{
-	display:table-cell;
-    position:relative;
-    text-align:center;
-    cursor:grab;
-    cursor:-webkit-grab;
-    color:#efefef;
-    vertical-align:middle;
+/* grow แต่ไม่ shrink: ให้ JS วัดความกว้างจริงของแท็บได้ว่าล้นหรือไม่ */
+#myTab.company-tabs > .nav-link {
+    flex: 1 0 auto;
+    text-align: center;
+    white-space: nowrap;
 }
 
-.scroller {
-  text-align:center;
-  cursor:pointer;
-  display:none;
-  padding:7px;
-  white-space:no-wrap;
-  vertical-align:middle;
-  background-color:#fff;
+/* ตอนเมาส์ชี้แท็บที่ไม่ได้เลือก: พื้นฟ้าอ่อน + เส้นใต้สีอ่อนวิ่งออกจากกลาง */
+#myTab.company-tabs > .nav-link:not(.active) {
+    position: relative;
+    transition: background-color .18s, color .18s;
+}
+
+#myTab.company-tabs > .nav-link:not(.active)::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    height: 2px;
+    background: #9db0e6;
+    transform: scaleX(0);
+    transition: transform .22s ease-out;
+}
+
+#myTab.company-tabs > .nav-link:not(.active):hover,
+#myTab.company-tabs > .nav-link:not(.active):focus-visible {
+    background: #e6edfc;
+    color: #2f479f;
+    border-radius: 8px 8px 0 0;
+    text-shadow: none;
+}
+
+#myTab.company-tabs > .nav-link:not(.active):hover::after,
+#myTab.company-tabs > .nav-link:not(.active):focus-visible::after {
+    transform: scaleX(1);
+}
+
+[data-bs-theme="dark"] #myTab.company-tabs > .nav-link:not(.active):hover,
+[data-bs-theme="dark"] #myTab.company-tabs > .nav-link:not(.active):focus-visible {
+    background: #232a4a;
+    color: #dbe3ff;
+}
+
+[data-bs-theme="dark"] #myTab.company-tabs > .nav-link:not(.active)::after {
+    background: #6f86d6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #myTab.company-tabs > .nav-link:not(.active),
+    #myTab.company-tabs > .nav-link:not(.active)::after {
+        transition: none;
+    }
+}
+
+/* ปุ่ม "เพิ่มเติม": ปุ่มกลมมีกรอบ เห็นชัดว่ากดได้ */
+.company-tabs-more {
+    flex: 0 0 auto;
+    margin-left: 8px;
+}
+
+#myTab .company-tabs-more .dropdown-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 5px 14px;
+    font-size: 14px;
+    color: #435ebe;
+    background: #fff;
+    border: 1px solid #c5d1ee;
+    border-radius: 999px;
+}
+
+#myTab .company-tabs-more .dropdown-toggle:hover,
+#myTab .company-tabs-more .dropdown-toggle.show {
+    background: #eef2fc;
+    border-color: #435ebe;
+    text-shadow: none;
+}
+
+/* บริษัทที่เลือกอยู่ใน dropdown: ปุ่มเป็นสีน้ำเงินทึบ */
+#myTab .company-tabs-more .dropdown-toggle.active {
+    background: #435ebe;
+    border-color: #435ebe;
+    color: #fff;
+}
+
+/* ปิดเส้นใต้ของธีมเดิมบนปุ่ม (คืนเป็นลูกศร dropdown ปกติ) */
+#myTab .company-tabs-more .dropdown-toggle.active::after {
+    position: static;
+    width: auto;
+    height: auto;
+    background: none;
+    box-shadow: none;
+}
+
+#myTab .company-tabs-more .dropdown-toggle.active .badge {
+    background: #fff !important;
+    color: #435ebe;
+}
+
+.company-tabs-more .dropdown-menu {
+    max-height: 60vh;
+    overflow-y: auto;
+}
+
+[data-bs-theme="dark"] #myTab .company-tabs-more .dropdown-toggle {
+    background: transparent;
+    border-color: #3c4270;
+    color: #c2c2d9;
 }
 
 .pointer {cursor: pointer;}

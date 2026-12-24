@@ -528,9 +528,15 @@ class BaseJobTypeForm(NoExactDuplicateNameMixin, forms.ModelForm):
 
 class BaseStoneTypeForm(NoExactDuplicateNameMixin, forms.ModelForm):
     similar_model_key = 'BaseStoneType'
+    inactive = forms.TypedChoiceField(
+        label='สถานะ',
+        choices=((False, 'เปิดใช้งาน'), (True, 'ปิดการใช้งาน')),
+        coerce=lambda value: value == 'True',
+    )
+
     class Meta:
        model = BaseStoneType
-       fields = ('base_stone_type_id' , 'base_stone_type_name', 'cal_q', 'user_created')
+       fields = ('base_stone_type_id' , 'base_stone_type_name', 'cal_q', 'inactive', 'user_created')
        widgets = {
            'user_created': forms.HiddenInput(),
         }
@@ -538,6 +544,12 @@ class BaseStoneTypeForm(NoExactDuplicateNameMixin, forms.ModelForm):
             'base_stone_type_id': _('รหัสหิน'),
             'base_stone_type_name': _('ชื่อหิน'),
        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # หน้าเพิ่ม : หินใหม่เปิดใช้งานเสมอ ช่องสถานะมีเฉพาะหน้าแก้ไข
+        if self.instance._state.adding:
+            del self.fields['inactive']
 
     def clean_name_field(self):
         name_field = self.cleaned_data.get('base_stone_type_name')

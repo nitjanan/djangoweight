@@ -13,6 +13,7 @@
 {% block thead %}
   <th>รหัสหิน</th>
   <th>ชื่อหิน</th>
+  <th>สถานะ</th>
 {% endblock %}
 
 {% block rows %}
@@ -20,6 +21,13 @@
   <tr>
     {% include "manage/_listCode.html" with url_name='editBaseStoneType' pk=i.base_stone_type_id %}
     <td>{{ i.base_stone_type_name|default:"-" }}</td>
+    <td>
+      {% if i.inactive %}
+      <span class="badge bg-light-danger">ปิดการใช้งาน</span>
+      {% else %}
+      <span class="badge bg-light-success">เปิดใช้งาน</span>
+      {% endif %}
+    </td>
     {% include "manage/_listEditCell.html" with url_name='editBaseStoneType' pk=i.base_stone_type_id %}
   </tr>
   {% empty %}

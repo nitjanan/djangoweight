@@ -1,13 +1,19 @@
 from django.contrib import admin
 from import_export.admin import ImportExportModelAdmin
 from import_export import fields, resources
+from import_export.formats import base_formats
+from import_export.forms import ExportForm
+from import_export.signals import post_export
+import tablib
 from import_export.widgets import ForeignKeyWidget, ManyToManyWidget
 from weightapp.models import BaseWeightType, BaseWeightStation, BaseVatType, BaseLineType, BaseLossType, BaseMill, BaseJobType, BaseCustomer, BaseStoneType, BaseTimeEstimate, BaseSite, BaseStoneColor, Weight, WeightHistory, BaseCarRegistration, BaseDriver, BaseScoop, BaseCarryType, BaseTransport, BaseCarTeam, BaseCar, BaseFertilizer, BaseCustomerSite, BaseCompany, BaseAffiliatedCompany,UserScale, BaseMachineType, BaseVisible, UserProfile, BaseSEC, SetWeightOY, ProductionGoal, Production, ProductionLossItem, StoneEstimate, StoneEstimateItem, SetCompStone, SetPatternCode, BaseStockSource, Stock, StockStone, StockStoneItem, SetLineMessaging, GasPrice, BaseMillSource, BaseSiteStore, BaseBusiness, PortStock, PortStockStone, PortStockStoneItem, BaseWeightRange, LoadingRate, LoadingRateLoc, LoadingRateItem, BaseAPI, DeliveryOrder, SaleOrderItem, WeightDelivery, AppRelease, AppReleaseTargetStation, ClientUpdateLog, BaseCompanyMapBaseCustomer, BaseCompanyMapCustomerAlias, InternationalFreightRate, InternationalFreightRateFuelPrice, InternationalFreightRateTeam, CarryingweightRate
 from weightapp.models import hash_password_sha1
+from weightapp import fast_export
 from django.forms import CheckboxSelectMultiple, MultipleChoiceField, widgets
 from django import forms
 from django.db.models.fields.related import ManyToManyField
 from django.db import models
+from django.http import StreamingHttpResponse
 from django.utils.html import format_html, format_html_join
 from django.contrib.auth.models import User, Group
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
@@ -115,7 +121,14 @@ class WeightResource(resources.ModelResource):
         instance._from_import = True
         instance.save()
         return instance
-    
+
+    def export(self, queryset=None, *args, **kwargs):
+        # ทุกฟอร์แมต : ไม่ดึง foreign key ทีละแถว ดู fast_export.py
+        if queryset is None:
+            queryset = self.get_queryset()
+        rows = fast_export.iter_rows(self, Weight, fast_export.ordered_pks(queryset))
+        return tablib.Dataset(*rows, headers=fast_export.export_headers(self))
+
     class Meta:
         model =  Weight
         import_id_fields = ('weight_id',)
@@ -274,17 +287,75 @@ class DateRangeListFilter(admin.FieldListFilter):
         }
 
 
+class StationSearchFilter(admin.FieldListFilter):
+    """ช่องค้นหาตามรหัสตาชั่ง (bws) แยกจากช่องค้นหารวม ในแถบตัวกรองด้านขวาของหน้า admin
+
+    ค้นแบบขึ้นต้นด้วย : W1V ได้ตาชั่งเดียว, W1 ได้ W1, W1A, W1V
+    ไม่ใช้ contains เพราะตาราง weight มีราวล้านแถว แบบขึ้นต้นด้วยยังใช้ index ของ bws_id ได้
+    """
+    template = 'admin/weightapp/station_search_filter.html'
+
+    def __init__(self, field, request, params, model, model_admin, field_path):
+        self.lookup = '%s__id__istartswith' % field_path
+        super().__init__(field, request, params, model, model_admin, field_path)
+        self.title = 'ตาชั่ง (bws)'
+        # ช่องว่างเปล่า = ไม่กรอง (istartswith '' จะตัดแถวที่ไม่มีตาชั่งทิ้ง)
+        value = self.used_parameters.pop(self.lookup, '').strip()
+        if value:
+            self.used_parameters[self.lookup] = value
+
+    def expected_parameters(self):
+        return [self.lookup]
+
+    def choices(self, changelist):
+        yield {
+            'lookup': self.lookup,
+            'value': self.used_parameters.get(self.lookup, ''),
+            'stations': BaseWeightStation.objects.order_by('id').values_list('id', 'des'),
+            # ตัวกรองอื่น / คำค้น / การเรียง ที่ใช้อยู่ ส่งต่อไปพร้อมฟอร์ม ไม่ให้หายตอนกดค้นหา
+            'hidden': [(key, value) for key, value in changelist.params.items() if key != self.lookup],
+            'clear_url': changelist.get_query_string(remove=[self.lookup]),
+        }
+
+
 class WeightAdmin(ImportExportModelAdmin, admin.ModelAdmin):
     formfield_overrides = {
         models.ManyToManyField: {'widget': CheckboxSelectMultiple},
     }
         
     resource_class = WeightResource
+    from_encoding = 'utf-8-sig' # ไฟล์ CSV ที่ export มี BOM นำหน้า ให้นำกลับมา Import ได้ (ไฟล์ที่ไม่มี BOM ก็อ่านได้)
     list_display = ['weight_id', 'doc_id', 'date', 'customer_name', 'mill_name' , 'stone_type_name', 'site_name', 'car_team_name', 'bws'] #แสดงรายการสินค้าในรูปแบบตาราง
     list_per_page = 20 #แสดงผล 20 รายการต่อ 1 หน้า
     search_fields = ('weight_id', 'doc_id', 'date', 'customer__customer_id' ,'customer_name', 'stone_type__base_stone_type_id', 'stone_type_name', 'base_weight_station_name', 'mill__mill_id' ,'mill_name', 'site__base_site_id', 'site_name', 'car_team__car_team_id', 'car_team_name')
-    # กรองช่วงวันที่ ดู DateRangeListFilter
-    list_filter = (('date', DateRangeListFilter),)
+    # ค้นหาตามตาชั่ง ดู StationSearchFilter / กรองช่วงวันที่ ดู DateRangeListFilter
+    list_filter = (('bws', StationSearchFilter), ('date', DateRangeListFilter))
+
+    def export_action(self, request, *args, **kwargs):
+        """CSV / XLSX ทยอยส่งไฟล์ระหว่างสร้าง ไม่รอจนเสร็จทั้งไฟล์ (ไฟล์ใหญ่เคย timeout) ดู fast_export.py"""
+        formats = self.get_export_formats()
+        form = ExportForm(formats, request.POST or None)
+        if not self.has_export_permission(request) or not form.is_valid():
+            return super().export_action(request, *args, **kwargs)
+        file_format = formats[int(form.cleaned_data['file_format'])]()
+        if not isinstance(file_format, (base_formats.CSV, base_formats.XLSX)):
+            return super().export_action(request, *args, **kwargs)
+
+        queryset = self.get_export_queryset(request)
+        resource = self.resource_class()
+        pks = fast_export.ordered_pks(queryset)
+        headers = fast_export.export_headers(resource)
+        rows = fast_export.iter_rows(resource, Weight, pks)
+        if isinstance(file_format, base_formats.XLSX):
+            content = fast_export.stream_xlsx(headers, rows, len(pks))
+        else:
+            content = fast_export.stream_csv(headers, rows)
+        response = StreamingHttpResponse(content, content_type=file_format.get_content_type())
+        response['Content-Disposition'] = 'attachment; filename="%s"' % (
+            self.get_export_filename(request, queryset, file_format))
+        response['X-Accel-Buffering'] = 'no'  # ให้ nginx ส่งต่อทันที ไม่พักไว้
+        post_export.send(sender=None, model=self.model)
+        return response
 
 class WeightHistoryAdmin(ImportExportModelAdmin, admin.ModelAdmin):
     formfield_overrides = {

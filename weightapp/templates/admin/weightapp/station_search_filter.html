@@ -1,0 +1,27 @@
+{% load i18n %}
+{% comment %}
+  ช่องค้นหาตามตาชั่ง (StationSearchFilter ใน weightapp/admin.py)
+  ส่งตัวกรอง / คำค้น / การเรียง ที่ใช้อยู่ไปด้วยเป็น hidden ไม่งั้นค้นหาแล้วตัวกรองอื่นหาย
+{% endcomment %}
+<details data-filter-title="{{ title }}" open>
+  <summary>
+    {% blocktranslate with filter_title=title %} By {{ filter_title }} {% endblocktranslate %}
+  </summary>
+  {% with c=choices.0 %}
+  <form method="get" style="padding: 4px 15px 12px;">
+    {% for key, value in c.hidden %}
+    <input type="hidden" name="{{ key }}" value="{{ value }}">
+    {% endfor %}
+    <label for="id_{{ c.lookup }}" style="display:block; margin-top:4px;">รหัสตาชั่ง เช่น W1V หรือ W1</label>
+    <input type="text" id="id_{{ c.lookup }}" name="{{ c.lookup }}" value="{{ c.value }}" list="{{ c.lookup }}_list" autocomplete="off" style="width:100%; box-sizing:border-box;">
+    <datalist id="{{ c.lookup }}_list">
+      {% for station_id, des in c.stations %}<option value="{{ station_id }}">{{ des|default:"" }}</option>
+      {% endfor %}
+    </datalist>
+    <div style="margin-top:8px;">
+      <input type="submit" class="button" value="ค้นหา">
+      {% if c.value %}<a href="{{ c.clear_url|iriencode }}" style="margin-left:8px;">ล้าง</a>{% endif %}
+    </div>
+  </form>
+  {% endwith %}
+</details>

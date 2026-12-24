@@ -30,7 +30,7 @@ EXCEL_COLUMNS = (
     # (หัวคอลัมน์, ความกว้าง)
     ('ใบสั่งขาย', 18), ('ลูกค้า', 34), ('รหัสหิน', 10), ('ชนิดหิน', 24), ('หน่วย', 8), ('สั่ง', 13),
     ('ชั่งแล้ว (รวม)', 14), ('คงเหลือ', 13), ('ยังไม่ชั่ง (ใบ)', 14), ('ใบส่งของ', 18), ('วันที่ส่ง', 12),
-    ('เหมือง', 10), ('จำนวนใบส่งของ', 15), ('ชั่งแล้ว (ใบ)', 13), ('สถานะ', 24),
+    ('เหมือง', 10), ('จำนวนใบส่งของ', 15), ('ชั่งแล้ว (ใบ)', 13), ('คงเหลือ (ใบ)', 13), ('สถานะ', 24),
 )
 
 
@@ -146,7 +146,7 @@ def _report_sheet(sheet, items, f, company):
         'bold': Font(name=REPORT_FONT, size=14, bold=True),
         'over': Font(name=REPORT_FONT, size=14, bold=True, color='FF0000'),
         'do': Font(name=REPORT_FONT, size=14, color='696969'),
-        'status': Font(name=REPORT_FONT, size=14, color='FF0000'),
+        'red': Font(name=REPORT_FONT, size=14, color='FF0000'),
     }
     line, band = Side(style='thin'), PatternFill('solid', fgColor='E6EEF7')
     right = Alignment(horizontal='right')
@@ -192,8 +192,10 @@ def _report_sheet(sheet, items, f, company):
                 put(row, 3, do['comp_code'], 'do')
                 put(row, 4, do['qty'], 'do', '#,##0.00')
                 put(row, 5, do['weighed'], 'do', '#,##0.00')
+                over = do['remaining'] is not None and do['remaining'] < 0
+                put(row, 6, do['remaining'], 'red' if over else 'do', '#,##0.00')
                 if do['status_text']:
-                    put(row, last, do['status_text'], 'status', alignment=right)  # ชิดขวา ล้นไปทางซ้ายได้
+                    put(row, last, do['status_text'], 'red', alignment=right)  # ชิดขวา ล้นไปทางซ้ายได้
 
     # พิมพ์ลง A4 แนวตั้ง หัวซ้ำทุกหน้า เหมือนรายงานตาชั่ง
     sheet.freeze_panes = 'A4'
@@ -224,13 +226,13 @@ def _data_sheet(sheet, items, f):
             totals = ([item['sale_qty'], item['weighed'], item['remaining'], item['waiting']] if i == 0 else [None] * 4)
             sheet.append([item['sale_no'], customer, item['product_code'], item['product_name'], item['unit_name'],
                           *totals, do['doc_no'], do['delivery_date'], do['comp_code'], do['qty'], do['weighed'],
-                          do['status_text'] or do['status']])
+                          do['remaining'], do['status_text'] or do['status']])
             row += 1  # ไม่ใช้ sheet.max_row : ไล่ทุก cell ทุกครั้ง ไฟล์ใหญ่จะช้ามาก
             for column in range(1, len(EXCEL_COLUMNS) + 1):
                 cell = sheet.cell(row=row, column=column)
                 if isinstance(cell.value, str):
                     cell.data_type = 's'  # ข้อความที่ขึ้นต้นด้วย = ต้องไม่กลายเป็นสูตร
-                elif cell.column in (6, 7, 8, 13, 14):
+                elif cell.column in (6, 7, 8, 13, 14, 15):
                     cell.number_format = '#,##0.00'
                 elif cell.column == 11:
                     cell.number_format = 'dd/mm/yyyy'

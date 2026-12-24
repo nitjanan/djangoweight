@@ -660,6 +660,9 @@ class SummaryPageTests(TestCase):
         self.assertEqual(rows[7][3:6], [None, 5, None])  # ไม่รู้จำนวนที่สั่ง = ว่าง
         self.assertEqual(rows[8][6], 'ฝ่ายขายยกเลิก แต่ชั่งแล้ว')
         self.assertEqual(sheet['F5'].font.color.rgb, '00FF0000')  # ชั่งเกิน = แดง
+        self.assertEqual([r[5] for r in rows[5:]], [100, -20, None, None])  # คงเหลือรายใบ ; ใบยกเลิก = ว่าง
+        self.assertEqual((sheet['F6'].font.color.rgb, sheet['F7'].font.color.rgb), ('00696969', '00FF0000'))
+        self.assertEqual(sheet['F6'].number_format, '#,##0.00')
         self.assertEqual((sheet['D5'].number_format, sheet['B6'].number_format), ('#,##0.00', 'dd/mm/yyyy'))
         self.assertEqual((sheet.freeze_panes, sheet.print_title_rows.replace('$', '')), ('A4', '1:3'))
 
@@ -699,6 +702,14 @@ class SummaryPageTests(TestCase):
         self.assertEqual(sum(r['สั่ง'] or 0 for r in rows), 500)
         self.assertEqual(sum(r['ชั่งแล้ว (รวม)'] or 0 for r in rows), 30)
         self.assertEqual(sum(r['ชั่งแล้ว (ใบ)'] for r in rows), 30)
+
+    def test_excel_data_sheet_order_remaining(self):
+        item = upsert_sale_item('SO-001', 101, 500)
+        make_do(item, 'DO-1', Decimal('90'))
+        make_do(item, 'DO-2', Decimal('5'), status='cancel')
+        self.login()
+        self.assertEqual([r['คงเหลือ (ใบ)'] for r in self.excel()], [None, 10])
+        self.assertEqual(self.workbook()['ข้อมูล']['O4'].number_format, '#,##0.00')
 
     def test_excel_formula_text_is_text(self):
         make_do(upsert_sale_item('SO-001', 101, 500, customer_name='=1+1'), 'DO-1')

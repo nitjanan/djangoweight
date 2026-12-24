@@ -385,6 +385,21 @@ class SummaryTests(TestCase):
         self.assertEqual([o['status_text'] for o in row['orders']],
                          ['', '', 'ฝ่ายขายยกเลิก', 'ฝ่ายขายยกเลิก แต่ชั่งแล้ว', 'ฝ่ายขายยกเลิก แต่ชั่งแล้ว'])
 
+    def test_order_remaining(self):
+        # ติดลบ = ชั่งเกินใบ ; ใบยกเลิก / ไม่รู้จำนวน ไม่มีของค้างส่งให้บอก
+        item = self.item()
+        make_do(item, 'DO-1', Decimal('4.50'))
+        make_do(item, 'DO-2')
+        make_do(item, 'DO-3', Decimal('32'))
+        make_do(item, 'DO-4', status='cancel')
+        make_do(item, 'DO-5', Decimal('4'), status='cancelled')
+        make_do(item, 'DO-6', Decimal('4'))
+        DeliveryOrder.objects.filter(doc_no__startswith='DO-').update(qty=30)
+        DeliveryOrder.objects.filter(doc_no='DO-6').update(qty=None)
+        remaining = {o['doc_no']: o['remaining'] for o in self.summary()[0]['orders']}
+        self.assertEqual(remaining, {'DO-1': Decimal('25.50'), 'DO-2': 30, 'DO-3': -2,
+                                     'DO-4': None, 'DO-5': None, 'DO-6': None})
+
     def test_newest_delivery_first(self):
         # ใบสั่งขายเดียวกันต้องอยู่ติดกัน แม้หินอีกชนิดส่งล่าสุดก่อนใบสั่งขายอื่น
         make_do(self.item('SO-001', 1), 'DO-1', day=date(2026, 12, 2))
@@ -506,6 +521,17 @@ class SummaryPageTests(TestCase):
         self.assertNotContains(response, 'SO-BBB')
         self.login('ALL')
         self.assertContains(self.get(), 'SO-BBB')
+
+    def test_page_shows_order_remaining(self):
+        item = upsert_sale_item('SO-AAA', 1, 5000)
+        make_do(item, 'DO-1', Decimal('4.50'))
+        make_do(item, 'DO-2', Decimal('1032'))
+        DeliveryOrder.objects.filter(sale_order_item=item).update(qty=30)
+        self.login()
+        response = self.get()
+        self.assertContains(response, '<th class="num">คงเหลือ</th>', html=True)
+        self.assertContains(response, '<td class="num">25.50</td>', html=True)
+        self.assertContains(response, '<td class="num over">-1,002.00</td>', html=True)
 
     def test_page_and_excel_mark_cancelled_but_weighed(self):
         item = upsert_sale_item('SO-AAA', 1, 10)

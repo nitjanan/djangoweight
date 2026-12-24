@@ -111,6 +111,13 @@ def _status_text(do):
     return 'ฝ่ายขายยกเลิก แต่ชั่งแล้ว' if do.qty_tot else 'ฝ่ายขายยกเลิก'
 
 
+def _order_remaining(do):
+    """คงเหลือของใบส่งของ ; ติดลบ = ชั่งเกินใบ ; ใบยกเลิกหรือไม่รู้จำนวนคืน None"""
+    if do.qty is None or do.status in CANCEL_STATUSES:
+        return None
+    return do.qty - (do.qty_tot or Decimal(0))
+
+
 def _item_summary(item):
     orders = [{
         'doc_no': do.doc_no,
@@ -118,6 +125,7 @@ def _item_summary(item):
         'comp_code': do.comp_code,
         'qty': do.qty,
         'weighed': do.qty_tot or Decimal(0),
+        'remaining': _order_remaining(do),
         'status': do.status,
         'status_text': _status_text(do),
     } for do in item.delivery_orders.all()]

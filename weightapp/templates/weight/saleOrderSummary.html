@@ -145,7 +145,7 @@
           </button>
           <div class="so-dos" id="so-do-{{ item.id }}" hidden>
             <table class="table">
-              <thead><tr><th>ใบส่งของ</th><th>วันที่ส่ง</th><th>เหมือง</th><th class="num">จำนวน</th><th class="num">ชั่งแล้ว</th><th>หมายเหตุ</th></tr></thead>
+              <thead><tr><th>ใบส่งของ</th><th>วันที่ส่ง</th><th>เหมือง</th><th class="num">จำนวน</th><th class="num">ชั่งแล้ว</th><th class="num">คงเหลือ</th><th>หมายเหตุ</th></tr></thead>
               <tbody>
                 {% for do in item.orders %}
                 <tr>
@@ -154,6 +154,7 @@
                   <td>{{ do.comp_code }}</td>
                   <td class="num">{% if do.qty is None %}-{% else %}{{ do.qty|floatformat:2|intcomma }}{% endif %}</td>
                   <td class="num">{{ do.weighed|floatformat:2|intcomma }}</td>
+                  <td class="num{% if do.remaining is not None and do.remaining < 0 %} over{% endif %}">{% if do.remaining is None %}-{% else %}{{ do.remaining|floatformat:2|intcomma }}{% endif %}</td>
                   <td>{% if do.status_text %}<span class="badge bg-light-danger">{{ do.status_text }}</span>{% elif do.status == 'open' and not do.weighed %}<span class="so-wait">ยังไม่ชั่ง</span>{% endif %}</td>
                 </tr>
                 {% endfor %}

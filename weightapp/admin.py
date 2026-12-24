@@ -331,6 +331,10 @@ class WeightAdmin(ImportExportModelAdmin, admin.ModelAdmin):
     # ค้นหาตามตาชั่ง ดู StationSearchFilter / กรองช่วงวันที่ ดู DateRangeListFilter
     list_filter = (('bws', StationSearchFilter), ('date', DateRangeListFilter))
 
+    def has_export_permission(self, request):
+        # ค่าเริ่มต้นของ django-import-export ให้ staff ทุกคน export ได้ แม้ไม่มีสิทธิ์ดู Weight
+        return self.has_view_permission(request)
+
     def export_action(self, request, *args, **kwargs):
         """CSV / XLSX ทยอยส่งไฟล์ระหว่างสร้าง ไม่รอจนเสร็จทั้งไฟล์ (ไฟล์ใหญ่เคย timeout) ดู fast_export.py"""
         formats = self.get_export_formats()

@@ -5,7 +5,7 @@ from datetime import date, time
 from decimal import Decimal
 
 import openpyxl
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Permission, User
 from django.test import TestCase, override_settings
 from import_export import resources
 from import_export.formats import base_formats
@@ -81,6 +81,18 @@ class FastExportTests(TestCase):
         self.assertEqual(self.download(base_formats.CSV, '?bws__id__istartswith=W9').count(b'\r\n'), 1)
         empty = openpyxl.load_workbook(io.BytesIO(self.download(base_formats.XLSX, '?bws__id__istartswith=W9')))
         self.assertEqual(empty.active.max_row, 1)
+
+    def test_export_needs_view_permission(self):
+        staff = User.objects.create_user('staff', 's@t.com', 'pw12345!', is_staff=True)
+        self.client.force_login(staff)
+        self.assertEqual(self.client.get(URL + 'export/').status_code, 403)
+        for index in range(len(WeightAdmin.formats)):  # ทั้งฟอร์แมตที่ทยอยส่ง และที่ใช้ของเดิม
+            response = self.client.post(URL + 'export/', {'file_format': str(index)})
+            self.assertEqual(response.status_code, 403)
+
+        staff.user_permissions.add(Permission.objects.get(codename='view_weight', content_type__app_label='weightapp'))
+        self.assertEqual(self.client.get(URL + 'export/').status_code, 200)
+        self.assertIn(b'000123', self.download(base_formats.CSV))
 
     def test_query_count_does_not_grow_per_row(self):
         pks = fast_export.ordered_pks(Weight.objects.all())

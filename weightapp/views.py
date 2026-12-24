@@ -12033,6 +12033,55 @@ def _exportDocumentMonthDate(selected_month):
         return None
 
 
+def _exportDocumentMonthQ(year, month):
+    """ใบชั่งของเดือนที่ระบุ เขียนเป็นช่วงวันที่ ไม่ใช้ date__year + date__month
+
+    date__month กลายเป็น EXTRACT(MONTH FROM date) ซึ่งใช้ index ไม่ได้ MySQL เลยไล่ใบชั่งทั้งปี
+    (~1.1 วินาที) เขียนเป็นช่วงวันที่ได้ใบชุดเดียวกันแต่ใช้ weight_carry_date_bws_idx ได้ (~0.1 วินาที)
+    เดือนที่ไม่มีจริง (เช่น 2026-13) = ไม่ตรงใบไหนเลย เหมือนตอนใช้ date__month
+    """
+    try:
+        first = date(year, month, 1)
+        last = date(year, month, calendar.monthrange(year, month)[1])
+    except (ValueError, OverflowError):
+        return Q(pk__in=[])
+    return Q(date__gte=first, date__lte=last)
+
+
+# ช่วงข้อมูลยาวเกินนี้ (เดือน) = มีใบที่คีย์ปีผิด เช่น 0202 หรือ 2569 ไม่ไล่ถามทีละเดือน
+EXPORT_DOC_MONTH_PROBE_LIMIT = 240
+
+
+def _exportDocumentMonthList(base_qs):
+    """เดือนที่มีข้อมูล 'YYYY-MM' ใหม่ไปเก่า ใช้ทำ dropdown และหาเดือนตั้งต้น
+
+    ถามทีละเดือนว่า "มีสักใบไหม" ฐานข้อมูลหยุดทันทีที่เจอใบแรก (~3 ms ต่อเดือน รวม ~0.1 วินาที)
+    DISTINCT เดือนทั้งตารางได้ผลเดียวกันแต่ต้องกวาดราวแสนแถว (~1.2 วินาที)
+    """
+    dated = base_qs.exclude(date__isnull=True).order_by()
+    # วันแรก / วันสุดท้ายของแต่ละประเภทการบรรทุก อ่านจากหัวท้ายของ weight_carry_date_bws_idx ไม่ไล่ใบ
+    bounds = list(Weight.objects.exclude(date__isnull=True).order_by()
+                  .values_list('carry_type_name').annotate(first=Min('date'), last=Max('date')))
+    if not bounds:
+        return []
+    first = min(b[1] for b in bounds)
+    last = max(b[2] for b in bounds)
+    first_index = first.year * 12 + first.month - 1
+    last_index = last.year * 12 + last.month - 1
+    if last_index - first_index > EXPORT_DOC_MONTH_PROBE_LIMIT:
+        return [m.strftime('%Y-%m') for m in (dated.annotate(m=TruncMonth('date'))
+                                              .values_list('m', flat=True).distinct().order_by('-m'))]
+
+    result = []
+    for index in range(last_index, first_index - 1, -1):
+        year, month = index // 12, index % 12 + 1
+        month_qs = dated.filter(_exportDocumentMonthQ(year, month))
+        # ถามใบ "ส่งให้" ก่อน เพราะประเภทเดียวใช้ index ได้ตรงและแทบทุกเดือนเจอตั้งแต่ใบแรก
+        if month_qs.filter(_exportDocumentCarryQ()).exists() or month_qs.exists():
+            result.append('%04d-%02d' % (year, month))
+    return result
+
+
 def _exportDocumentRateAsOf(selected_month):
     """วันที่ที่ใช้ตัดสินว่าเอกสารเดือนนี้ต้องใช้อัตราใบไหน
 
@@ -13927,7 +13976,7 @@ def _exportDocumentUnflaggedDestinations(other_bws, export_customers, selected_m
     if selected_month:
         try:
             year, month = selected_month.split('-')
-            trips = trips.filter(date__year=int(year), date__month=int(month))
+            trips = trips.filter(_exportDocumentMonthQ(int(year), int(month)))
         except (ValueError, TypeError):
             pass
     rows = (trips.values('customer_id')
@@ -14291,10 +14340,8 @@ def _exportDocumentQuerySet(request, params=None):
     base_qs = _exportDocumentBaseQuerySet(own_port_bws, other_bws, export_customers,
                                           own_port_customers, include_carry_empty=True)
 
-    # เดือนที่มีข้อมูล ใช้ทำ dropdown และหาเดือนตั้งต้น
-    #
-    # DISTINCT ตรงนี้ต้องกวาดทุกเดือนของข้อมูล (ราวแสนแถว) ใช้เวลา ~1.2 วินาที
-    # และผลลัพธ์แทบไม่เปลี่ยน (เพิ่มเดือนใหม่เดือนละครั้ง) จึง cache ไว้
+    _exportProgressSet(request, 10, 'กำลังหาเดือนที่มีข้อมูล')
+    # รายชื่อเดือนแทบไม่เปลี่ยน (เพิ่มเดือนใหม่เดือนละครั้ง) จึง cache ไว้
     # ผลข้างเคียงที่ยอมรับได้ : เดือนใหม่จะโผล่ใน dropdown ช้าที่สุด 10 นาที
     cache_key = 'exportdoc_month_list_%s' % hash((tuple(sorted(own_port_bws)),
                                                   tuple(sorted(other_bws)),
@@ -14303,15 +14350,9 @@ def _exportDocumentQuerySet(request, params=None):
                                                                key=lambda kv: kv[0])),
                                                   # ติ๊ก / เอาติ๊ก "ยึดใบเหมือง" ออก รายชื่อเดือนต้องคิดใหม่
                                                   tuple(sorted(_exportDocumentMineTicketPorts()))))
-    _exportProgressSet(request, 10, 'กำลังหาเดือนที่มีข้อมูล')
     month_list = cache.get(cache_key)
     if month_list is None:
-        month_rows = (base_qs.exclude(date__isnull=True)
-                      .annotate(m=TruncMonth('date'))
-                      .values_list('m', flat=True)
-                      .distinct()
-                      .order_by('-m'))
-        month_list = [m.strftime('%Y-%m') for m in month_rows]
+        month_list = _exportDocumentMonthList(base_qs)
         cache.set(cache_key, month_list, 600)
 
     _exportProgressSet(request, 26, 'กำลังกรองรายการชั่งตามเงื่อนไข')
@@ -14351,8 +14392,9 @@ def _exportDocumentQuerySet(request, params=None):
     if selected_month:
         try:
             y, m = selected_month.split('-')
-            qs = qs.filter(date__year=int(y), date__month=int(m))
-            domestic_qs = domestic_qs.filter(date__year=int(y), date__month=int(m))
+            month_q = _exportDocumentMonthQ(int(y), int(m))
+            qs = qs.filter(month_q)
+            domestic_qs = domestic_qs.filter(month_q)
         except (ValueError, TypeError):
             selected_month = ''
 
@@ -14405,18 +14447,24 @@ def _exportDocumentQuerySet(request, params=None):
     if selected_bws not in {b['id'] for b in bws_options}:
         selected_bws = ''
 
-    # ตัวเลือกใน dropdown ทีม/ชนิดหิน คิดจากเดือน+ช่วงวันที่ที่เลือกเท่านั้น
-    # ถ้าใช้ base_qs (ทุกเดือน) จะเป็น DISTINCT ทั้งช่วงข้อมูล ~1.5 วินาทีต่อ dropdown
-    # และต้องแยกจาก qs ด้วย ไม่งั้นพอเลือกทีมแล้ว dropdown จะเหลือทีมเดียว
-    option_qs = qs
-
     # ชั้นสุดท้าย : ต้นทาง -> ปลายทาง ต้องมีในหน้าค่าขนส่งส่งออก ดู _exportDocumentRouteQ (ใช้ด้านล่าง)
     route_q = _exportDocumentRouteQ(own_port_bws, other_bws,
                                     _exportDocumentRateAsOf(selected_month))
+    # ใบที่ผ่านเส้นทางแล้ว ดึงเลขที่ใบเก็บไว้ครั้งเดียว ไม่งั้นทุก query ด้านล่าง (นับตามตาชั่ง / ยอดรวม /
+    # dropdown / คำเตือน / รายเที่ยว) ต้องเช็คเส้นทางของใบทั้งเดือนใหม่ทุกครั้ง (~60 ms ต่อ query)
+    route_qs = qs.filter(route_q)
+    if selected_month:
+        route_qs = Weight.objects.filter(
+            weight_id__in=list(route_qs.order_by().values_list('weight_id', flat=True)))
+
+    # ตัวเลือกใน dropdown ทีม/ชนิดหิน คิดจากเดือน+ช่วงวันที่ที่เลือกเท่านั้น
+    # ถ้าใช้ base_qs (ทุกเดือน) จะเป็น DISTINCT ทั้งช่วงข้อมูล ~1.5 วินาทีต่อ dropdown
+    # และต้องแยกจาก qs ด้วย ไม่งั้นพอเลือกทีมแล้ว dropdown จะเหลือทีมเดียว
+    option_qs = route_qs.filter(_exportDocumentCarryQ())
 
     # กันตัวกรองขัดกัน : นับเที่ยวของแต่ละตาชั่งแยกตามเคส ด้วยเงื่อนไขเดียวกับตาราง (เว้นตาชั่ง / เคส)
     # หน้าเว็บใช้ปิดตัวเลือกที่ได้ 0 เที่ยว · ฝั่ง server ถ้าคู่ที่ส่งมาได้ 0 (ลิงก์เก่า / พิมพ์ URL เอง) ไม่กรองเคสให้
-    facet_qs = qs
+    facet_qs = route_qs
     if selected_team:
         facet_qs = facet_qs.filter(car_team_id=selected_team)
     if selected_stone:
@@ -14424,51 +14472,46 @@ def _exportDocumentQuerySet(request, params=None):
     if not include_cancel:
         facet_qs = facet_qs.filter(is_cancel=False)
     station_case_counts = _exportDocumentStationCaseCounts(
-        facet_qs.filter(_exportDocumentCarryQ()).filter(route_q), own_port_bws, own_port_customers)
+        facet_qs.filter(_exportDocumentCarryQ()), own_port_bws, own_port_customers)
     filter_conflict = ''
     if selected_bws and selected_case and not station_case_counts.get(selected_bws, {}).get(selected_case):
         filter_conflict = ('ตาชั่ง %s ไม่มีเที่ยว "%s" ในขอบเขตนี้ ระบบจึงไม่กรอง "ส่งออกลงท่าเรือ" ให้'
                            % (selected_bws, EXPORT_DOC_CASE_LABELS[selected_case]))
         selected_case = ''
 
-    if selected_bws:
-        qs = qs.filter(bws_id=selected_bws)
-        domestic_qs = domestic_qs.filter(bws_id=selected_bws)
-    if selected_team:
-        qs = qs.filter(car_team_id=selected_team)
-        domestic_qs = domestic_qs.filter(car_team_id=selected_team)
-    if selected_stone:
-        qs = qs.filter(stone_type_name=selected_stone)
-        domestic_qs = domestic_qs.filter(stone_type_name=selected_stone)
-    qs = _exportDocumentApplyCaseFilter(qs, selected_case, own_port_bws, own_port_customers)
-    domestic_qs = _exportDocumentApplyCaseFilter(domestic_qs, selected_case, own_port_bws, own_port_customers)
-    if not include_cancel:
-        qs = qs.filter(is_cancel=False)
-        domestic_qs = domestic_qs.filter(is_cancel=False)
+    def screen_filter(trips):
+        """ตัวกรองบนจอ : ตาชั่ง / ทีม / หิน / เคส / ใบยกเลิก"""
+        if selected_bws:
+            trips = trips.filter(bws_id=selected_bws)
+        if selected_team:
+            trips = trips.filter(car_team_id=selected_team)
+        if selected_stone:
+            trips = trips.filter(stone_type_name=selected_stone)
+        trips = _exportDocumentApplyCaseFilter(trips, selected_case, own_port_bws, own_port_customers)
+        if not include_cancel:
+            trips = trips.filter(is_cancel=False)
+        return trips
+
+    qs = screen_filter(qs)
+    route_qs = screen_filter(route_qs)
+    domestic_qs = screen_filter(domestic_qs)
     domestic_qs = domestic_qs.select_related('bws', 'bws__company').order_by('-date', '-weight_id')
 
-    # ประเภทการบรรทุกว่าง : ไม่นับในรายงาน แยกออกไปเป็นคำเตือน (ดู EXPORT_DOC_CARRY_TYPE)
-    # แยกหลังตัวกรองบนจอ คำเตือนจะได้ตรงกับที่เลือกไว้
-    carry_empty_qs = qs.filter(_exportDocumentCarryEmptyQ())
-    # ใบ "รับเอง" ที่มีทีม : ไม่นับเหมือนกัน แยกเป็นคำเตือนอีกกล่อง (ดู EXPORT_DOC_SELF_PICKUP)
-    self_pickup_qs = qs.filter(_exportDocumentSelfPickupQ())
-    qs = qs.filter(_exportDocumentCarryQ())
-    option_qs = option_qs.filter(_exportDocumentCarryQ())
-
-    # ชั้นสุดท้าย : กรองเส้นทาง (route_q ด้านบน) หลังตัวกรองอื่นทั้งหมด
-    # เที่ยวที่หลุดตรงนี้ต้องผ่านตัวกรองบนจอชุดเดียวกัน กล่องเตือนจะได้ตรงกับที่เลือกไว้
-    off_route_qs = (qs.exclude(route_q)
+    # ชั้นสุดท้าย : กรองเส้นทาง (route_q ด้านบน) เที่ยวที่หลุดตรงนี้ผ่านตัวกรองบนจอชุดเดียวกันแล้ว
+    # กล่องเตือนจะได้ตรงกับที่เลือกไว้
+    off_route_qs = (qs.filter(_exportDocumentCarryQ()).exclude(route_q)
                     .select_related('bws', 'bws__company')
                     .order_by('-date', '-weight_id'))
-    qs = qs.filter(route_q)
-    option_qs = option_qs.filter(route_q)
+    # ประเภทการบรรทุกว่าง : ไม่นับในรายงาน แยกออกไปเป็นคำเตือน (ดู EXPORT_DOC_CARRY_TYPE)
     # เตือนเฉพาะใบว่างที่เส้นทางมีราคาแล้ว = ใบที่ถ้าแก้เป็น "ส่งให้" จะเข้ารายงานทันที
-    carry_empty_qs = (carry_empty_qs.filter(route_q)
+    carry_empty_qs = (route_qs.filter(_exportDocumentCarryEmptyQ())
                       .select_related('bws', 'bws__company')
                       .order_by('-date', '-weight_id'))
-    self_pickup_qs = (self_pickup_qs.filter(route_q)
+    # ใบ "รับเอง" ที่มีทีม : ไม่นับเหมือนกัน แยกเป็นคำเตือนอีกกล่อง (ดู EXPORT_DOC_SELF_PICKUP)
+    self_pickup_qs = (route_qs.filter(_exportDocumentSelfPickupQ())
                       .select_related('bws', 'bws__company')
                       .order_by('-date', '-weight_id'))
+    qs = route_qs.filter(_exportDocumentCarryQ())
 
     # เรียงวันที่ล่าสุดขึ้นก่อน ทั้งหน้าเว็บและ sheet บันทึกรายเที่ยว
     # การดันกลุ่ม "ไม่ระบุทีม" ขึ้นก่อน ทำที่หน้าสรุปจ่ายรถร่วมแทน (ดู _exportDocumentHoistNoTeam)
@@ -14971,12 +15014,7 @@ def _weightTableIncompleteData(company_code, month):
         return None
     tab_qs, own_port_bws, own_port_customers = scope
 
-    month_rows = (tab_qs.exclude(date__isnull=True)
-                  .annotate(m=TruncMonth('date'))
-                  .values_list('m', flat=True)
-                  .distinct()
-                  .order_by('-m'))
-    month_list = [m.strftime('%Y-%m') for m in month_rows]
+    month_list = _exportDocumentMonthList(tab_qs)
     if month not in month_list:
         month = month_list[0] if month_list else ''
 
@@ -14987,7 +15025,7 @@ def _weightTableIncompleteData(company_code, month):
         route_q = _exportDocumentRouteQ(own_port_bws, _exportDocumentOtherBwsIds(),
                                         _exportDocumentRateAsOf(month))
         # ไล่ตารางครั้งเดียวเอาเลขที่ใบ แล้วค่อยกรองเส้นทาง เหตุผลเดียวกับใน _exportDocumentQuerySet
-        month_ids = list(tab_qs.filter(date__year=int(y), date__month=int(m))
+        month_ids = list(tab_qs.filter(_exportDocumentMonthQ(int(y), int(m)))
                          .order_by().values_list('weight_id', flat=True))
         month_qs = (Weight.objects.filter(weight_id__in=month_ids)
                     .filter(route_q)
@@ -15058,7 +15096,7 @@ def _ifrContractAlertData(month):
     tab_qs, own_port_bws, own_port_customers = _exportDocumentTabScope(COMPANY_TAB_SEES_ALL[0])
     y, m = month.split('-')
     # ไล่ตารางครั้งเดียวเอาเลขที่ใบ เหตุผลเดียวกับใน _exportDocumentQuerySet
-    month_ids = list(tab_qs.filter(date__year=int(y), date__month=int(m))
+    month_ids = list(tab_qs.filter(_exportDocumentMonthQ(int(y), int(m)))
                      .order_by().values_list('weight_id', flat=True))
     route_q = _exportDocumentRouteQ(own_port_bws, _exportDocumentOtherBwsIds(),
                                     _exportDocumentRateAsOf(month))
@@ -15171,7 +15209,7 @@ def _freightReportTrips(month):
     tab_qs, own_port_bws, own_port_customers = _exportDocumentTabScope(COMPANY_TAB_SEES_ALL[0])
     y, m = month.split('-')
     # ไล่ตารางครั้งเดียวเอาเลขที่ใบ เหตุผลเดียวกับใน _exportDocumentQuerySet
-    ids = list(tab_qs.filter(date__year=int(y), date__month=int(m))
+    ids = list(tab_qs.filter(_exportDocumentMonthQ(int(y), int(m)))
                .order_by().values_list('weight_id', flat=True))
     route_q = _exportDocumentRouteQ(own_port_bws, _exportDocumentOtherBwsIds(),
                                     _exportDocumentRateAsOf(month))

@@ -15,6 +15,7 @@ from django.contrib.auth.models import User
 from django.core.cache import cache
 from unittest import mock
 
+from django.db.models import Q
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 
 from weightapp import views
@@ -625,6 +626,54 @@ class ExportDocumentCaseTests(TestCase):
                          'weight_total')
         self.assertEqual(views._exportDocumentTonAttr('origin_ton', views.EXPORT_DOC_WEIGHED_AT_PORT),
                          'origin_weight')
+
+
+class ExportDocumentMonthRangeTests(TestCase):
+    """กรองเดือนด้วยช่วงวันที่ (ให้ใช้ index ได้) ต้องได้ใบชุดเดียวกับ date__year + date__month"""
+
+    @classmethod
+    def setUpTestData(cls):
+        for pk, day in enumerate((date(2025, 12, 31), date(2026, 1, 1), date(2026, 1, 31), date(2026, 2, 1),
+                                  date(2026, 2, 28), date(2026, 3, 1), date(2026, 12, 31), date(2027, 1, 1)), 1):
+            Weight.objects.create(weight_id=pk, date=day)
+        Weight.objects.create(weight_id=99, date=None)
+
+    def setUp(self):
+        cache.clear()
+
+    def ids(self, condition):
+        return set(Weight.objects.filter(condition).values_list('weight_id', flat=True))
+
+    def test_same_tickets_as_year_and_month(self):
+        for year, month in ((2025, 12), (2026, 1), (2026, 2), (2026, 3), (2026, 4), (2026, 12), (2027, 1)):
+            with self.subTest(year=year, month=month):
+                self.assertEqual(self.ids(views._exportDocumentMonthQ(year, month)),
+                                 self.ids(Q(date__year=year, date__month=month)))
+
+    def test_impossible_month_matches_nothing(self):
+        for year, month in ((2026, 13), (2026, 0), (0, 1), (99999, 1)):
+            with self.subTest(year=year, month=month):
+                self.assertEqual(self.ids(views._exportDocumentMonthQ(year, month)), set())
+
+    MONTHS = ['2027-01', '2026-12', '2026-03', '2026-02', '2026-01', '2025-12']
+
+    def test_month_list_newest_first_without_empty_months(self):
+        self.assertEqual(views._exportDocumentMonthList(Weight.objects.all()), self.MONTHS)
+        self.assertEqual(views._exportDocumentMonthList(Weight.objects.none()), [])
+
+    def test_month_list_sees_new_old_month_at_once(self):
+        # เดือนเก่าที่เพิ่งมีใบแรก (คีย์ย้อนหลัง) ต้องขึ้นทันที ไม่ว่าใบนั้นเป็นประเภทการบรรทุกไหน
+        Weight.objects.create(weight_id=100, date=date(2025, 6, 15), carry_type_name='รับเอง')
+        Weight.objects.create(weight_id=101, date=date(2025, 8, 15), carry_type_name='ส่งให้')
+        self.assertEqual(views._exportDocumentMonthList(Weight.objects.all()),
+                         self.MONTHS + ['2025-08', '2025-06'])
+
+    def test_month_list_with_mistyped_year_does_not_probe_every_month(self):
+        Weight.objects.create(weight_id=102, date=date(1026, 1, 5))
+        with self.assertNumQueries(2):
+            months = views._exportDocumentMonthList(Weight.objects.all())
+        self.assertEqual(months[:-1], self.MONTHS)
+        self.assertEqual(len(months), len(self.MONTHS) + 1)
 
 
 class ExportDocumentCustomerAliasTests(TestCase):

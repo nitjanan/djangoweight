@@ -4,11 +4,10 @@
     padding: 4px 5px 5px;
 }
 
-/* แท็บยืดแบ่งเต็มความกว้าง + เส้นบางใต้ทั้งแถว (แท็บที่เลือกใช้เส้นใต้ของธีมเดิม) */
+/* แท็บยืดแบ่งเต็มความกว้าง ไม่มีเส้นใต้ทั้งแถว (แท็บที่เลือกใช้เส้นใต้ของธีมเดิม) */
 #myTab.company-tabs {
     flex-wrap: nowrap;
     align-items: center;
-    border-bottom: 1px solid #dce3f0;
 }
 
 /* grow แต่ไม่ shrink: ให้ JS วัดความกว้างจริงของแท็บได้ว่าล้นหรือไม่ */
@@ -16,6 +15,54 @@
     flex: 1 0 auto;
     text-align: center;
     white-space: nowrap;
+}
+
+/* ตอนเมาส์ชี้แท็บที่ไม่ได้เลือก: พื้นฟ้าอ่อน + เส้นใต้สีอ่อนวิ่งออกจากกลาง */
+#myTab.company-tabs > .nav-link:not(.active) {
+    position: relative;
+    transition: background-color .18s, color .18s;
+}
+
+#myTab.company-tabs > .nav-link:not(.active)::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    height: 2px;
+    background: #9db0e6;
+    transform: scaleX(0);
+    transition: transform .22s ease-out;
+}
+
+#myTab.company-tabs > .nav-link:not(.active):hover,
+#myTab.company-tabs > .nav-link:not(.active):focus-visible {
+    background: #e6edfc;
+    color: #2f479f;
+    border-radius: 8px 8px 0 0;
+    text-shadow: none;
+}
+
+#myTab.company-tabs > .nav-link:not(.active):hover::after,
+#myTab.company-tabs > .nav-link:not(.active):focus-visible::after {
+    transform: scaleX(1);
+}
+
+[data-bs-theme="dark"] #myTab.company-tabs > .nav-link:not(.active):hover,
+[data-bs-theme="dark"] #myTab.company-tabs > .nav-link:not(.active):focus-visible {
+    background: #232a4a;
+    color: #dbe3ff;
+}
+
+[data-bs-theme="dark"] #myTab.company-tabs > .nav-link:not(.active)::after {
+    background: #6f86d6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #myTab.company-tabs > .nav-link:not(.active),
+    #myTab.company-tabs > .nav-link:not(.active)::after {
+        transition: none;
+    }
 }
 
 /* ปุ่ม "เพิ่มเติม": ปุ่มกลมมีกรอบ เห็นชัดว่ากดได้ */
@@ -68,10 +115,6 @@
 .company-tabs-more .dropdown-menu {
     max-height: 60vh;
     overflow-y: auto;
-}
-
-[data-bs-theme="dark"] #myTab.company-tabs {
-    border-bottom-color: #2b2f4a;
 }
 
 [data-bs-theme="dark"] #myTab .company-tabs-more .dropdown-toggle {

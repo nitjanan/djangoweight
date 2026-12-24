@@ -186,7 +186,6 @@ class WeightTableStationTests(TestCase):
         self.assertEqual(self.ids(bws='A1V'), [1, 4])
         self.assertEqual(self.ids(bws='A1V', end_created='2026-12-20'), [1])
         self.assertEqual(self.ids(bws='a1'), [1, 2, 4])     # พิมพ์แค่บางส่วน = ทุกเครื่องที่ตรง
-        self.assertEqual(self.ids(bws='B1V'), [])          # ตาชั่งของบริษัทอื่น
 
     def test_chips_show_company_stations_and_mirror_status(self):
         self.login()
@@ -204,6 +203,16 @@ class WeightTableStationTests(TestCase):
         chip = {c['code']: c for c in self.get(bws='A1V', customer_name='ก').context['stations']}['A1V']
         self.assertTrue(chip['active'])
         self.assertEqual(QueryDict(chip['query']).dict(), {'customer_name': 'ก'})
+
+    def test_station_of_other_company_is_dropped(self):
+        """เลือกตาชั่งไว้แล้วเปลี่ยนบริษัท : เดิมตารางว่าง และไม่มีปุ่มตาชั่งนั้นให้กดเอาออก"""
+        self.login()
+        url = reverse('weightTable')
+        response = self.client.get(url, {'customer_name': 'ก', 'bws': 'B1V', 'page': '3', 'edited': '1'})
+        self.assertEqual(response.status_code, 302)
+        path, _, query = response.url.partition('?')
+        self.assertEqual((path, QueryDict(query).dict()), (url, {'customer_name': 'ก'}))
+        self.assertRedirects(self.client.get(url, {'bws': 'B1V'}), url)
 
     def test_lc_field_and_chip_work_together(self):
         self.login()

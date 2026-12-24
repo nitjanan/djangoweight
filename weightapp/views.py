@@ -1745,6 +1745,14 @@ def weightTable(request):
     elif request.user.is_superuser or is_view_weight(request.user) or is_edit_weight(request.user) or is_account(request.user):
         data = Weight.objects.filter(bws__company__code__in = company_in).order_by('-date','weight_id')    
     '''
+    #เปลี่ยนบริษัทแล้ว ?bws= ของบริษัทเดิมค้างอยู่ : เอาออก ไม่งั้นตารางว่างและไม่มีปุ่มตาชั่งนั้นให้กดยกเลิก
+    bws = request.GET.get('bws')
+    if bws and not BaseWeightStation.objects.filter(company__code__in = company_in, id__icontains = bws).exists():
+        query = request.GET.copy()
+        for key in ('bws', 'page', 'edited'):
+            query.pop(key, None)
+        return redirect(request.path + ('?' + query.urlencode() if query else ''))
+
     #ใช้ queryset และตัวกรองชุดเดียวกับ export excel
     myFilter = weightTableFilter(request, company_in)
     data = myFilter.qs

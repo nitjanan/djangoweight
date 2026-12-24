@@ -1751,7 +1751,7 @@ def weightTable(request):
         query = request.GET.copy()
         for key in ('bws', 'page', 'edited'):
             query.pop(key, None)
-        return redirect(request.path + ('?' + query.urlencode() if query else ''))
+        return redirect(reverse('weightTable') + ('?' + query.urlencode() if query else ''))
 
     #ใช้ queryset และตัวกรองชุดเดียวกับ export excel
     myFilter = weightTableFilter(request, company_in)

@@ -9,13 +9,13 @@
 """
 import csv
 import io
-import re
 import zipfile
 from decimal import Decimal
 from functools import lru_cache
 from xml.sax.saxutils import escape
 
 from django.db import models
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.utils import get_column_letter
 
 CHUNK_SIZE = 2000
@@ -23,7 +23,10 @@ CHUNK_SIZE = 2000
 # จึงขึ้นชีตใหม่ก่อนถึงเพดานนั้น
 ROWS_PER_SHEET = 400000
 
-_ILLEGAL_XML = re.compile('[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]')
+def _xml_text(value):
+    """ตัดอักขระที่ XML ไม่รับ (ถ้าหลุดเข้าไป Excel จะฟ้องว่าไฟล์เสีย) แล้ว escape"""
+    text = ILLEGAL_CHARACTERS_RE.sub('', str(value))
+    return escape(text.replace('\ufffe', '').replace('\uffff', ''))
 
 
 def export_headers(resource):
@@ -129,7 +132,7 @@ def _row_xml(number, row, letters, style=''):
         if isinstance(value, (int, float, Decimal)):
             cells.append('<c r="%s%d"%s><v>%s</v></c>' % (letter, number, style, value))
         else:
-            text = escape(_ILLEGAL_XML.sub('', str(value)))
+            text = _xml_text(value)
             cells.append('<c r="%s%d"%s t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>'
                          % (letter, number, style, text))
     return '<row r="%d">%s</row>' % (number, ''.join(cells))

@@ -99,6 +99,11 @@ class FastExportTests(TestCase):
         with self.assertNumQueries(1):
             list(fast_export.iter_rows(WeightResource(), Weight, pks))
 
+    def test_xlsx_drops_characters_xml_rejects(self):
+        illegal = ''.join(map(chr, [*range(0, 9), 11, 12, *range(14, 32), 0xFFFE, 0xFFFF]))
+        body = b''.join(fast_export.stream_xlsx(['a'], [['ก' + illegal + '\t<ข>']], 1))
+        self.assertEqual(openpyxl.load_workbook(io.BytesIO(body)).active['A2'].value, 'ก\t<ข>')
+
     def test_splits_sheets(self):
         body = b''.join(fast_export.stream_xlsx(['a', 'b'], [[i, ''] for i in range(5)], 5, rows_per_sheet=2))
         book = openpyxl.load_workbook(io.BytesIO(body))

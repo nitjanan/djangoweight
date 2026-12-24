@@ -5,7 +5,8 @@ from import_export.formats import base_formats
 from import_export.forms import ExportForm
 from import_export.signals import post_export
 import tablib
-from import_export.widgets import ForeignKeyWidget, ManyToManyWidget
+from import_export.tmp_storages import TempFolderStorage
+from import_export.widgets import ForeignKeyWidget, ManyToManyWidget, TimeWidget
 from weightapp.models import BaseWeightType, BaseWeightStation, BaseVatType, BaseLineType, BaseLossType, BaseMill, BaseJobType, BaseCustomer, BaseStoneType, BaseTimeEstimate, BaseSite, BaseStoneColor, Weight, WeightHistory, BaseCarRegistration, BaseDriver, BaseScoop, BaseCarryType, BaseTransport, BaseCarTeam, BaseCar, BaseFertilizer, BaseCustomerSite, BaseCompany, BaseAffiliatedCompany,UserScale, BaseMachineType, BaseVisible, UserProfile, BaseSEC, SetWeightOY, ProductionGoal, Production, ProductionLossItem, StoneEstimate, StoneEstimateItem, SetCompStone, SetPatternCode, BaseStockSource, Stock, StockStone, StockStoneItem, SetLineMessaging, GasPrice, BaseMillSource, BaseSiteStore, BaseBusiness, PortStock, PortStockStone, PortStockStoneItem, BaseWeightRange, LoadingRate, LoadingRateLoc, LoadingRateItem, BaseAPI, DeliveryOrder, SaleOrderItem, WeightDelivery, AppRelease, AppReleaseTargetStation, ClientUpdateLog, BaseCompanyMapBaseCustomer, BaseCompanyMapCustomerAlias, InternationalFreightRate, InternationalFreightRateFuelPrice, InternationalFreightRateTeam, CarryingweightRate
 from weightapp.models import hash_password_sha1
 from weightapp import fast_export
@@ -115,7 +116,33 @@ class BaseVatTypeAdmin(ImportExportModelAdmin, admin.ModelAdmin):
     list_display = ['base_vat_type_id', 'base_vat_type_name', 'base_vat_type_des'] #แสดงรายการสินค้าในรูปแบบตาราง
     list_per_page = 20 #แสดงผล 20 รายการต่อ 1 หน้า
 
+class SecondsTimeWidget(TimeWidget):
+    """export เวลาครบวินาที (ค่าเริ่มต้นใช้ TIME_INPUT_FORMATS = %H:%M วินาทีหายเมื่อ Import กลับ)
+    ตอน Import ยังรับไฟล์เก่าที่มีแค่ ชั่วโมง:นาที ได้
+    """
+    def __init__(self, format=None):
+        super().__init__(format)
+        if format is None:
+            self.formats = ('%H:%M:%S', '%H:%M')
+
+
+class BytesTempFolderStorage(TempFolderStorage):
+    """อ่านไฟล์ที่ Import เป็น bytes เสมอ ให้ admin แปลงด้วย from_encoding เอง
+
+    ของเดิมเปิดไฟล์ CSV ด้วย encoding ของเครื่อง : Windows อ่านภาษาไทยไม่ได้
+    ส่วน Linux ได้ BOM ติดมาหน้าชื่อคอลัมน์แรก (weight_id) จึงหาคอลัมน์รหัสไม่เจอ
+    """
+    def read(self, mode='r'):
+        return super().read('rb')
+
+
 class WeightResource(resources.ModelResource):
+    @classmethod
+    def widget_from_django_field(cls, f, *args, **kwargs):
+        if isinstance(f, models.TimeField):
+            return SecondsTimeWidget
+        return super().widget_from_django_field(f, *args, **kwargs)
+
     #24/04/2025 ถ้า weight มาจาก Import ให้ใส่ user_update = 1 (นิจนันท์)
     def save_instance(self, instance, using_transactions=True, dry_run=False):
         instance._from_import = True
@@ -324,6 +351,7 @@ class WeightAdmin(ImportExportModelAdmin, admin.ModelAdmin):
     }
         
     resource_class = WeightResource
+    tmp_storage_class = BytesTempFolderStorage
     from_encoding = 'utf-8-sig' # ไฟล์ CSV ที่ export มี BOM นำหน้า ให้นำกลับมา Import ได้ (ไฟล์ที่ไม่มี BOM ก็อ่านได้)
     list_display = ['weight_id', 'doc_id', 'date', 'customer_name', 'mill_name' , 'stone_type_name', 'site_name', 'car_team_name', 'bws'] #แสดงรายการสินค้าในรูปแบบตาราง
     list_per_page = 20 #แสดงผล 20 รายการต่อ 1 หน้า
